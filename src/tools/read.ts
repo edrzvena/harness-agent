@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
-import { optionalPositiveInt, plural, requireString } from "./args.ts";
+import { plural } from "../util/text.ts";
+import { optionalPositiveInt, requireString } from "./args.ts";
 import { guardPath } from "./guard.ts";
 import type { Tool } from "./types.ts";
 

@@ -1,0 +1,321 @@
+import type { Agent, AgentEvent, TurnOutcome } from "../core/agent.ts";
+import type { Outbox } from "../core/outbox.ts";
+import { countLockedFiles } from "../core/walk.ts";
+import type { Workspace } from "../core/workspace.ts";
+import { ModelError } from "../model/types.ts";
+import { plural, truncate } from "../util/text.ts";
+import {
+  formatHeader,
+  formatHelp,
+  formatLocked,
+  formatOutbox,
+  formatSessionSummary,
+  type HeaderInfo,
+  INDENT,
+} from "./format.ts";
+import { TurnScreen } from "./screen.ts";
+import type { Key, Terminal } from "./terminal.ts";
+import type { Theme } from "./theme.ts";
+
+const PROMPT = "› ";
+const DOUBLE_PRESS_MS = 2000;
+
+export interface SessionOptions {
+  terminal: Terminal;
+  theme: Theme;
+  agent: Agent;
+  outbox: Outbox;
+  workspace: Workspace;
+  header: Omit<HeaderInfo, "lockedFiles">;
+  lockedFiles: number;
+  now?: () => number;
+}
+
+/** What to do after a failed or paused turn. */
+type NextStep = "retry" | "continue" | "stop";
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(new ModelError("aborted", "stopped"));
+      },
+      { once: true },
+    );
+  });
+}
+
+/** First line of an error message, shortened so errors stay one sentence. */
+function firstLine(message: string): string {
+  return truncate(message.split("\n")[0] ?? "", 120);
+}
+
+/**
+ * The interactive loop: read a line, run a slash command or an agent turn,
+ * render it, repeat. All terminal access goes through {@link Terminal}.
+ */
+export class Session {
+  readonly #o: SessionOptions;
+  readonly #now: () => number;
+  readonly #startedAt: number;
+  #lockedFiles: number;
+  #totalSteps = 0;
+  #lastInterrupt = Number.NEGATIVE_INFINITY;
+  #exitCode: number | undefined;
+
+  constructor(options: SessionOptions) {
+    this.#o = options;
+    this.#now = options.now ?? Date.now;
+    this.#startedAt = this.#now();
+    this.#lockedFiles = options.lockedFiles;
+  }
+
+  /** Runs until the user exits. Returns the process exit code. */
+  async run(): Promise<number> {
+    const { terminal, theme } = this.#o;
+    terminal.write(
+      `${formatHeader({ ...this.#o.header, lockedFiles: this.#lockedFiles }, theme)}\n\n`,
+    );
+
+    while (this.#exitCode === undefined) {
+      const input = await terminal.readLine(PROMPT);
+
+      if (input.kind === "eof") {
+        this.#printSessionSummary();
+        return 0;
+      }
+      if (input.kind === "interrupt") {
+        if (this.#interruptTwice()) return 130;
+        terminal.write(`${theme.dim(`${INDENT}press ctrl+c again to exit`)}\n`);
+        continue;
+      }
+
+      const text = input.text.trim();
+      if (text === "") continue;
+      if (text.startsWith("/")) {
+        await this.#runCommand(text);
+      } else {
+        await this.#runTurn(text);
+      }
+    }
+    return this.#exitCode;
+  }
+
+  /** Records a ctrl+c and reports whether it was the second one in a row. */
+  #interruptTwice(): boolean {
+    const now = this.#now();
+    const twice = now - this.#lastInterrupt < DOUBLE_PRESS_MS;
+    this.#lastInterrupt = now;
+    return twice;
+  }
+
+  // ---------------------------------------------------------------- commands
+
+  async #runCommand(text: string): Promise<void> {
+    const { terminal, theme, outbox, agent, workspace } = this.#o;
+    const [name = "", ...args] = text.slice(1).split(/\s+/);
+    const print = (block: string) => terminal.write(`${block}\n\n`);
+
+    switch (name) {
+      case "help":
+        print(formatHelp(theme));
+        return;
+      case "outbox":
+        print(formatOutbox(outbox.entries, outbox.summary(), agent.model.provider, theme));
+        return;
+      case "locked":
+        if (args[0] === "add" && args[1]) {
+          const added = workspace.locks.add(args[1]);
+          this.#lockedFiles = await countLockedFiles(workspace);
+          print(
+            added
+              ? `${INDENT}locked ${args[1]} ${theme.dim(`· ${this.#lockedFiles} files locked`)}`
+              : theme.dim(`${INDENT}${args[1]} is already locked`),
+          );
+          return;
+        }
+        print(
+          formatLocked(workspace.locks.builtIn, workspace.locks.added, this.#lockedFiles, theme),
+        );
+        return;
+      case "clear":
+        agent.clear();
+        print(theme.dim(`${INDENT}new conversation · outbox kept`));
+        return;
+      case "exit":
+      case "quit":
+        this.#printSessionSummary();
+        this.#exitCode = 0;
+        return;
+      default:
+        print(`${INDENT}unknown command /${name} ${theme.dim("· /help lists commands")}`);
+    }
+  }
+
+  #printSessionSummary(): void {
+    const minutes = Math.round((this.#now() - this.#startedAt) / 60_000);
+    const summary = formatSessionSummary(
+      { minutes, steps: this.#totalSteps, sent: this.#o.outbox.summary() },
+      this.#o.theme,
+    );
+    this.#o.terminal.write(`${summary}\n`);
+  }
+
+  // ---------------------------------------------------------------- turns
+
+  async #runTurn(text: string): Promise<void> {
+    const { terminal, theme, agent } = this.#o;
+    const screen = new TurnScreen(terminal, theme, agent.stepLimit);
+    const onEvent = (event: AgentEvent) => {
+      if (event.type === "model_start") screen.working();
+      else if (event.type === "text") screen.text(event.delta);
+      else screen.activity(event.activity, event.step, event.stepLimit);
+    };
+
+    // One key listener for the whole turn: esc stops, ctrl+c stops (twice quits),
+    // and any pending question gets the next key.
+    let controller = new AbortController();
+    let pendingKey: ((key: Key) => void) | undefined;
+    const stopListening = terminal.interactive
+      ? terminal.listenKeys((key) => {
+          if (key.ctrl && key.name === "c") {
+            if (this.#interruptTwice()) this.#exitCode = 130;
+            controller.abort();
+            pendingKey?.({ name: "escape", ctrl: false, sequence: "" });
+            return;
+          }
+          if (pendingKey) {
+            const resolve = pendingKey;
+            pendingKey = undefined;
+            resolve(key);
+          } else if (key.name === "escape") {
+            controller.abort();
+          }
+        })
+      : () => {};
+    const nextKey = (): Promise<Key | undefined> =>
+      terminal.interactive
+        ? new Promise((resolve) => {
+            pendingKey = resolve;
+          })
+        : Promise.resolve(undefined);
+
+    let attempt: () => Promise<TurnOutcome> = () => agent.send(text, onEvent, controller.signal);
+    let rateLimitRetried = false;
+
+    try {
+      while (true) {
+        let next: NextStep;
+        try {
+          const outcome = await attempt();
+          next = await this.#afterOutcome(outcome, screen, nextKey);
+          if (next === "continue") {
+            controller = new AbortController();
+            attempt = () => agent.resume(onEvent, controller.signal, { moreSteps: true });
+            continue;
+          }
+        } catch (error) {
+          screen.stop();
+          if (error instanceof ModelError && error.kind === "rate_limit" && !rateLimitRetried) {
+            rateLimitRetried = true;
+            controller = new AbortController();
+            next = await this.#countdown(error.retryAfterSeconds ?? 10, screen, controller.signal);
+          } else {
+            next = await this.#explainError(error, screen, nextKey);
+          }
+        }
+
+        if (next !== "retry") break;
+        controller = new AbortController();
+        attempt = () => agent.resume(onEvent, controller.signal);
+      }
+    } finally {
+      stopListening();
+      const stats = agent.turnStats;
+      this.#totalSteps += stats.steps;
+      screen.finish(stats);
+    }
+  }
+
+  async #afterOutcome(
+    outcome: TurnOutcome,
+    screen: TurnScreen,
+    nextKey: () => Promise<Key | undefined>,
+  ): Promise<NextStep> {
+    const { theme } = this.#o;
+    if (outcome.status === "step_limit") {
+      screen.notice(
+        theme.amber(
+          `${INDENT}${plural(outcome.stats.steps, "step")} used · c to continue, s to stop`,
+        ),
+      );
+      const key = await nextKey();
+      return key?.name === "c" ? "continue" : "stop";
+    }
+    if (outcome.status === "broken_tool_call") {
+      screen.notice(
+        theme.red(`${INDENT}the model sent a broken tool call ${theme.dim("· try rephrasing")}`),
+      );
+    }
+    return "stop";
+  }
+
+  async #countdown(seconds: number, screen: TurnScreen, signal: AbortSignal): Promise<NextStep> {
+    const { theme } = this.#o;
+    try {
+      for (let left = seconds; left > 0; left--) {
+        screen.status(theme.dim(`${INDENT}rate limited · retrying in ${left}s · esc to cancel`));
+        await sleep(1000, signal);
+      }
+      return "retry";
+    } catch {
+      screen.notice(theme.dim(`${INDENT}stopped`));
+      return "stop";
+    }
+  }
+
+  async #explainError(
+    error: unknown,
+    screen: TurnScreen,
+    nextKey: () => Promise<Key | undefined>,
+  ): Promise<NextStep> {
+    const { theme } = this.#o;
+    if (!(error instanceof ModelError)) {
+      const message = error instanceof Error ? error.message : String(error);
+      screen.notice(theme.red(`${INDENT}unexpected error: ${message}`));
+      return "stop";
+    }
+
+    switch (error.kind) {
+      case "aborted":
+        screen.notice(theme.dim(`${INDENT}stopped`));
+        return "stop";
+      case "auth":
+        screen.notice(theme.red(`${INDENT}Groq rejected the key. Check GROQ_API_KEY.`));
+        this.#exitCode = 1;
+        return "stop";
+      case "rate_limit":
+      case "connection": {
+        const reason = error.kind === "rate_limit" ? "rate limited" : "can't reach Groq";
+        screen.notice(theme.amber(`${INDENT}${reason} · r to retry, any other key to stop`));
+        const key = await nextKey();
+        return key?.name === "r" ? "retry" : "stop";
+      }
+      case "broken_tool_call":
+        screen.notice(
+          theme.red(`${INDENT}the model sent a broken tool call ${theme.dim("· try rephrasing")}`),
+        );
+        return "stop";
+      case "other":
+        screen.notice(
+          theme.red(
+            `${INDENT}Groq returned an error: ${firstLine(error.message)} ${theme.dim("· try again")}`,
+          ),
+        );
+        return "stop";
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { walkFiles } from "../core/walk.ts";
-import { optionalBoolean, optionalString, plural, requireString } from "./args.ts";
+import { plural } from "../util/text.ts";
+import { optionalBoolean, optionalString, requireString } from "./args.ts";
 import { guardPath } from "./guard.ts";
 import { looksBinary } from "./read.ts";
 import { type Tool, ToolInputError } from "./types.ts";
