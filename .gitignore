@@ -1,0 +1,38 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+.npmrc
+.netrc
+credentials.json
+*service-account*.json
+
+# Project notes and planning docs live outside this repo
+docs/
+
+# Logs and local session data
+*.log
+npm-debug.log*
+.qloop/
+
+# Editor and OS files
+.DS_Store
+.vscode/
+.idea/
+*.swp

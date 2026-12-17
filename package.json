@@ -1,0 +1,36 @@
+{
+  "name": "qloop",
+  "version": "0.1.0",
+  "description": "A calm terminal coding agent powered by Groq, with locked files, an outbox, and explicit approvals.",
+  "type": "module",
+  "bin": {
+    "qloop": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node src/cli.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "check": "npm run typecheck && npm run lint && npm test"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "groq-sdk": "1.6.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}
