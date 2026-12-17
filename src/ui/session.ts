@@ -1,5 +1,7 @@
 import type { Agent, AgentEvent, TurnHandlers, TurnOutcome } from "../core/agent.ts";
 import { type ApprovalRequest, type Decision, declineAll } from "../core/approval.ts";
+import type { ChangeLog } from "../core/changes.ts";
+import type { CommandLog } from "../core/commands.ts";
 import type { Outbox } from "../core/outbox.ts";
 import { countLockedFiles } from "../core/walk.ts";
 import type { Workspace } from "../core/workspace.ts";
@@ -9,6 +11,7 @@ import { formatApprovalBox } from "./approval-box.ts";
 import {
   formatHeader,
   formatHelp,
+  formatLastOutput,
   formatLocked,
   formatOutbox,
   formatSessionSummary,
@@ -29,6 +32,8 @@ export interface SessionOptions {
   agent: Agent;
   outbox: Outbox;
   workspace: Workspace;
+  changes: ChangeLog;
+  commands: CommandLog;
   header: Omit<HeaderInfo, "lockedFiles">;
   lockedFiles: number;
   now?: () => number;
@@ -144,6 +149,15 @@ export class Session {
           formatLocked(workspace.locks.builtIn, workspace.locks.added, this.#lockedFiles, theme),
         );
         return;
+      case "last": {
+        const last = this.#o.commands.last;
+        print(
+          last
+            ? formatLastOutput(last, theme)
+            : theme.dim(`${INDENT}no command has run this session`),
+        );
+        return;
+      }
       case "clear":
         agent.clear();
         print(theme.dim(`${INDENT}new conversation · outbox kept`));

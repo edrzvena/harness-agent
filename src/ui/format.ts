@@ -1,4 +1,5 @@
 import type { TurnStats } from "../core/agent.ts";
+import type { CommandRun } from "../core/commands.ts";
 import type { OutboxEntry, OutboxSummary } from "../core/outbox.ts";
 import type { Activity } from "../tools/types.ts";
 import { plural, truncate } from "../util/text.ts";
@@ -42,11 +43,15 @@ export function formatActivity(activity: Activity, columns: number, theme: Theme
   const detail = activity.blocked ? theme.red(activity.detail) : theme.dim(activity.detail);
   const left = `${INDENT}${verb}  ${target}`;
 
+  const under = `${INDENT}${" ".repeat(VERB_WIDTH + 2)}`;
+  const extra = (activity.extra ?? []).map(
+    (line) => `\n${under}${theme.dim(truncate(line, Math.max(10, columns - under.length - 1)))}`,
+  );
   if (columns < NARROW_COLUMNS) {
-    return `${left}\n${INDENT}${" ".repeat(VERB_WIDTH + 2)}${detail}`;
+    return `${left}\n${under}${detail}${extra.join("")}`;
   }
   const gap = Math.max(2, DETAIL_COLUMN - left.length);
-  return `${left}${" ".repeat(gap)}${detail}`;
+  return `${left}${" ".repeat(gap)}${detail}${extra.join("")}`;
 }
 
 /** `working · 4s · step 3 of 25 · esc to stop` */
@@ -139,6 +144,7 @@ const COMMANDS: ReadonlyArray<[string, string]> = [
   ["/help", "this list"],
   ["/outbox", `everything sent to the model this session`],
   ["/locked", "show locked files · /locked add <pattern> to lock more"],
+  ["/last", "full output of the last command"],
   ["/clear", "start a new conversation (the outbox is kept)"],
   ["/exit", "quit with a session summary"],
   ["esc", "stop the current step"],
@@ -170,4 +176,16 @@ export function formatLocked(
   if (added.length > 0) lines.push(`${INDENT}added     ${added.join("  ")}`);
   lines.push("", theme.dim(`${INDENT}add more with /locked add <pattern>`));
   return lines.join("\n");
+}
+
+/** The /last view: the full output of the last command. */
+export function formatLastOutput(run: CommandRun, theme: Theme): string {
+  const status = run.stopped ? "stopped" : `exit ${run.exitCode ?? "?"}`;
+  const seconds = (run.durationMs / 1000).toFixed(1);
+  const body = run.output.trimEnd();
+  return [
+    `${INDENT}$ ${run.command} ${theme.dim(`· ${status} · ${seconds}s`)}`,
+    "",
+    body === "" ? theme.dim(`${INDENT}(no output)`) : body.replace(/^/gm, INDENT),
+  ].join("\n");
 }

@@ -1,5 +1,6 @@
 import type { Approver } from "../core/approval.ts";
 import type { ChangeLog } from "../core/changes.ts";
+import type { CommandLog } from "../core/commands.ts";
 import type { Outbox } from "../core/outbox.ts";
 import type { Workspace } from "../core/workspace.ts";
 
@@ -15,12 +16,15 @@ export interface Activity {
   target: string;
   detail: string;
   blocked?: boolean;
+  /** Extra dim lines shown under the activity, e.g. the end of a command's output. */
+  extra?: string[];
 }
 
 export interface ToolContext {
   workspace: Workspace;
   outbox: Outbox;
   changes: ChangeLog;
+  commands: CommandLog;
   /** Asks the user. Every tool in the `ask` lane must call this before acting. */
   approve: Approver;
   signal?: AbortSignal;

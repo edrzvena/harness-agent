@@ -2,6 +2,7 @@ import { editTool, writeTool } from "./edit.ts";
 import { findTool } from "./find.ts";
 import { listTool } from "./list.ts";
 import { readTool } from "./read.ts";
+import { runTool } from "./run.ts";
 import {
   type JsonSchemaObject,
   type Tool,
@@ -90,7 +91,7 @@ export class ToolRegistry {
 export const READ_TOOLS: readonly Tool[] = [listTool, readTool, findTool] as Tool[];
 
 /** Tools that change something: each one asks the user first. */
-export const CHANGE_TOOLS: readonly Tool[] = [editTool, writeTool] as Tool[];
+export const CHANGE_TOOLS: readonly Tool[] = [editTool, writeTool, runTool] as Tool[];
 
 /** Every tool available in a session. */
 export function createDefaultRegistry(): ToolRegistry {
