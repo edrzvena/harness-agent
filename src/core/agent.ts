@@ -98,6 +98,14 @@ export class Agent {
     return this.#loop(handlers, signal);
   }
 
+  /**
+   * Tells the model about something that happened outside its tools, e.g. the
+   * user undid one of its changes. Sent along with the next request.
+   */
+  addNote(text: string): void {
+    this.#messages.push({ role: "user", content: `[qloop note] ${text}` });
+  }
+
   /** Forgets the conversation, keeping only the system prompt. */
   clear(): void {
     this.#messages = this.#messages.slice(0, 1);

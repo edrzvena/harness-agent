@@ -7,7 +7,7 @@ import { countLockedFiles } from "../core/walk.ts";
 import type { Workspace } from "../core/workspace.ts";
 import { ModelError } from "../model/types.ts";
 import { plural, truncate } from "../util/text.ts";
-import { formatApprovalBox } from "./approval-box.ts";
+import { formatApprovalBox, formatUndoBox } from "./approval-box.ts";
 import {
   formatHeader,
   formatHelp,
@@ -158,6 +158,9 @@ export class Session {
         );
         return;
       }
+      case "undo":
+        await this.#undo();
+        return;
       case "clear":
         agent.clear();
         print(theme.dim(`${INDENT}new conversation · outbox kept`));
@@ -170,6 +173,44 @@ export class Session {
       default:
         print(`${INDENT}unknown command /${name} ${theme.dim("· /help lists commands")}`);
     }
+  }
+
+  /** Shows the reverse diff of the last file change and restores it on y. */
+  async #undo(): Promise<void> {
+    const { terminal, theme, changes, agent } = this.#o;
+    const preview = await changes.previewUndo();
+    if (!preview) {
+      terminal.write(
+        `${theme.dim(`${INDENT}nothing to undo · undo covers file changes made by qloop`)}\n\n`,
+      );
+      return;
+    }
+    terminal.write(
+      `${formatUndoBox(preview.change.path, preview.diff, terminal.columns, theme)}\n`,
+    );
+    if (!terminal.interactive) {
+      terminal.write(`${theme.dim(`${INDENT}undo needs an interactive terminal`)}\n\n`);
+      return;
+    }
+
+    let key = await terminal.readKey();
+    while (!["y", "n", "escape"].includes(key.name) && !(key.ctrl && key.name === "c")) {
+      key = await terminal.readKey();
+    }
+    if (key.name !== "y") {
+      terminal.write(`${theme.dim(`${INDENT}kept`)}\n\n`);
+      return;
+    }
+
+    const change = await changes.undoLast();
+    if (!change) return;
+    const what = change.before === null ? "deleted (it was a new file)" : "restored";
+    terminal.write(`\n${INDENT}undo  ${change.path}  ${theme.dim(what)}\n\n`);
+    agent.addNote(
+      change.before === null
+        ? `The user undid your creation of "${change.path}"; the file no longer exists.`
+        : `The user undid your last change to "${change.path}"; it is back to its previous content.`,
+    );
   }
 
   #printSessionSummary(): void {

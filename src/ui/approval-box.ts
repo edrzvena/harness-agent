@@ -41,15 +41,19 @@ function diffRows(diff: Diff, theme: Theme): Row[] {
   ]);
 }
 
+/** Title row with right-aligned +/− counts, a blank line, then the numbered diff. */
+function diffBlock(title: string, diff: Diff, inner: number, theme: Theme): Row[] {
+  const counts = `+${diff.added} −${diff.removed}`;
+  const shown = truncate(title, inner - counts.length - 4);
+  const gap = Math.max(2, inner - 2 - shown.length - counts.length);
+  return [{ text: ` ${shown}${" ".repeat(gap)}${counts}` }, { text: "" }, ...diffRows(diff, theme)];
+}
+
 function requestRows(request: ApprovalRequest, inner: number, theme: Theme): Row[] {
   if (request.kind === "edit") {
-    const counts = `+${request.diff.added} −${request.diff.removed}`;
     const title = request.isNewFile ? `${request.path} (new file)` : request.path;
-    const gap = Math.max(2, inner - 2 - title.length - counts.length);
     return [
-      { text: ` ${truncate(title, inner - counts.length - 3)}${" ".repeat(gap)}${counts}` },
-      { text: "" },
-      ...diffRows(request.diff, theme),
+      ...diffBlock(title, request.diff, inner, theme),
       { text: "" },
       { text: ` ${EDIT_KEYS}`, color: theme.amber },
     ];
@@ -66,26 +70,47 @@ function requestRows(request: ApprovalRequest, inner: number, theme: Theme): Row
   return rows;
 }
 
-/**
- * The approval prompt: the only boxed element in qloop. It shows the full
- * diff or the exact command, then the keys. Long lines are cut, never wrapped,
- * so the box stays intact on narrow terminals.
- */
-export function formatApprovalBox(request: ApprovalRequest, columns: number, theme: Theme): string {
-  const inner = innerWidth(columns);
+/** Draws the box: a verb line, then rows cut (never wrapped) to fit the terminal. */
+function drawBox(
+  heading: string,
+  rows: Row[],
+  inner: number,
+  columns: number,
+  theme: Theme,
+): string {
   const border = (text: string) => theme.amber(text);
-  const rows = requestRows(request, inner, theme).map((row) => {
+  const body = rows.map((row) => {
     const text = truncate(row.text, inner);
     const padded = text + " ".repeat(Math.max(0, inner - text.length));
     return `${INDENT}${border("│")}${row.color ? row.color(padded) : padded}${border("│")}`;
   });
-
-  const verb = request.kind === "edit" ? "edit" : "run ";
-  const target = request.kind === "edit" ? request.path : request.command;
   return [
-    `${INDENT}${verb}  ${truncate(target, columns - 10)}`,
+    `${INDENT}${truncate(heading, columns - INDENT.length - 1)}`,
     `${INDENT}${border(`┌${"─".repeat(inner)}┐`)}`,
-    ...rows,
+    ...body,
     `${INDENT}${border(`└${"─".repeat(inner)}┘`)}`,
   ].join("\n");
+}
+
+/**
+ * The approval prompt: the only boxed element in qloop. It shows the full
+ * diff or the exact command, then the keys.
+ */
+export function formatApprovalBox(request: ApprovalRequest, columns: number, theme: Theme): string {
+  const inner = innerWidth(columns);
+  const heading = request.kind === "edit" ? `edit  ${request.path}` : `run   ${request.command}`;
+  return drawBox(heading, requestRows(request, inner, theme), inner, columns, theme);
+}
+
+export const UNDO_KEYS = "y undo   n keep";
+
+/** The /undo prompt: the reverse diff that would be applied, then the keys. */
+export function formatUndoBox(path: string, diff: Diff, columns: number, theme: Theme): string {
+  const inner = innerWidth(columns);
+  const rows = [
+    ...diffBlock(path, diff, inner, theme),
+    { text: "" },
+    { text: ` ${UNDO_KEYS}`, color: theme.amber },
+  ];
+  return drawBox(`undo  ${path}`, rows, inner, columns, theme);
 }
