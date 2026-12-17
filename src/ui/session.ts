@@ -216,7 +216,13 @@ export class Session {
   #printSessionSummary(): void {
     const minutes = Math.round((this.#now() - this.#startedAt) / 60_000);
     const summary = formatSessionSummary(
-      { minutes, steps: this.#totalSteps, sent: this.#o.outbox.summary() },
+      {
+        minutes,
+        steps: this.#totalSteps,
+        changed: this.#o.changes.summary(),
+        ran: this.#o.commands.summary(),
+        sent: this.#o.outbox.summary(),
+      },
       this.#o.theme,
     );
     this.#o.terminal.write(`${summary}\n`);
