@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
-import { DEFAULT_CLAUDE_MODEL, DEFAULT_EFFORT, type Effort } from "./model/claude.ts";
+import { DEFAULT_EFFORT, type Effort } from "./model/claude.ts";
+import { DEFAULT_MODELS, KEY_VARIABLES, PROVIDERS, type Provider } from "./model/create.ts";
 
 /**
  * qloop's own .env, next to its package.json (one level above src/ and dist/).
@@ -11,7 +12,8 @@ export const QLOOP_ENV_FILE = new URL("../.env", import.meta.url);
 const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export interface Config {
-  /** Undefined when ANTHROPIC_API_KEY is not set. Never written anywhere. */
+  provider: Provider;
+  /** Undefined when the provider's key is not set. Never written anywhere. */
   apiKey: string | undefined;
   model: string;
   effort: Effort;
@@ -36,18 +38,37 @@ export function loadEnvFile(
   }
 }
 
-function isEffort(value: string): value is Effort {
-  return (EFFORTS as readonly string[]).includes(value);
+const value = (env: NodeJS.ProcessEnv, key: string) => env[key]?.trim() || undefined;
+
+/**
+ * Picks the provider: QLOOP_PROVIDER when set, otherwise the first provider
+ * whose key is present (Claude, then Gemini), otherwise Claude.
+ */
+function chooseProvider(env: NodeJS.ProcessEnv): Provider {
+  const requested = value(env, "QLOOP_PROVIDER")?.toLowerCase();
+  if (requested && (PROVIDERS as readonly string[]).includes(requested)) {
+    return requested as Provider;
+  }
+  return PROVIDERS.find((provider) => value(env, KEY_VARIABLES[provider])) ?? "claude";
 }
 
 /** Reads configuration from environment variables. Unknown effort values fall back to the default. */
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const apiKey = env.ANTHROPIC_API_KEY?.trim();
-  const model = env.QLOOP_MODEL?.trim();
-  const effort = env.QLOOP_EFFORT?.trim().toLowerCase() ?? "";
+  const provider = chooseProvider(env);
+  const effort = value(env, "QLOOP_EFFORT")?.toLowerCase() ?? "";
   return {
-    apiKey: apiKey ? apiKey : undefined,
-    model: model ? model : DEFAULT_CLAUDE_MODEL,
-    effort: isEffort(effort) ? effort : DEFAULT_EFFORT,
+    provider,
+    apiKey: value(env, KEY_VARIABLES[provider]),
+    model: value(env, "QLOOP_MODEL") ?? DEFAULT_MODELS[provider],
+    effort: (EFFORTS as readonly string[]).includes(effort) ? (effort as Effort) : DEFAULT_EFFORT,
   };
+}
+
+/** One sentence telling the user which key to set. */
+export function missingKeyMessage(config: Config, env: NodeJS.ProcessEnv = process.env): string {
+  const where = "in qloop's .env or your shell, then run qloop again.";
+  if (value(env, "QLOOP_PROVIDER")) {
+    return `qloop needs an API key for ${config.provider}. Set ${KEY_VARIABLES[config.provider]} ${where}`;
+  }
+  return `qloop needs an API key. Set ANTHROPIC_API_KEY (Claude) or GEMINI_API_KEY (Gemini) ${where}`;
 }

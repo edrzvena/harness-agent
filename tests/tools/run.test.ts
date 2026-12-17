@@ -33,11 +33,13 @@ describe("runShellCommand", () => {
     const env = commandEnvironment({
       ANTHROPIC_API_KEY: "k",
       ANTHROPIC_AUTH_TOKEN: "t",
+      GEMINI_API_KEY: "g",
       QLOOP_MODEL: "m",
       PATH: "/bin",
     });
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+    expect(env.GEMINI_API_KEY).toBeUndefined();
     expect(env.QLOOP_MODEL).toBeUndefined();
     expect(env.PATH).toBe("/bin");
   });

@@ -1,6 +1,6 @@
 {
   "name": "qloop",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "A calm terminal coding agent powered by Groq, with locked files, an outbox, and explicit approvals.",
   "type": "module",
   "bin": {
@@ -27,7 +27,8 @@
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {
-    "@anthropic-ai/sdk": "1.22.0"
+    "@anthropic-ai/sdk": "1.22.0",
+    "@google/genai": "3.11.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

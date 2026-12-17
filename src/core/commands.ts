@@ -37,6 +37,8 @@ const MAX_OUTPUT_CHARS = 1_000_000;
 const HIDDEN_VARIABLES: ReadonlySet<string> = new Set([
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
   "GROQ_API_KEY",
 ]);
 const KILL_GRACE_MS = 2000;
