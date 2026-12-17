@@ -58,6 +58,26 @@ describe("Workspace.check", () => {
     expect(await workspace.check("notes.txt")).toMatchObject({ kind: "locked" });
   });
 
+  it("refuses new files under a folder symlink that leaves the project", async () => {
+    await symlink(os.tmpdir(), path.join(project.root, "out"));
+    expect(await workspace.check("out/new-file.ts")).toMatchObject({ kind: "outside" });
+    expect(await workspace.check("out/deep/new-file.ts")).toMatchObject({ kind: "outside" });
+  });
+
+  it("refuses dangling symlinks", async () => {
+    await symlink("/nonexistent-qloop-target", path.join(project.root, "dangling"));
+    expect(await workspace.check("dangling")).toMatchObject({ kind: "outside" });
+  });
+
+  it("resolves where a new file would be created", async () => {
+    const result = await workspace.check("src/new/deep.ts");
+    expect(result).toEqual({
+      kind: "missing",
+      absolute: path.join(project.root, "src/new/deep.ts"),
+      relative: "src/new/deep.ts",
+    });
+  });
+
   it("follows symlinks that leave the project", async () => {
     await symlink(os.tmpdir(), path.join(project.root, "tmp-link"));
     expect(await workspace.check("tmp-link")).toMatchObject({ kind: "outside" });

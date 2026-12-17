@@ -1,4 +1,4 @@
-import { realpath } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { type LockList, toPosix } from "./locks.ts";
@@ -6,7 +6,7 @@ import { type LockList, toPosix } from "./locks.ts";
 /** The outcome of checking a path the model asked for. */
 export type PathCheck =
   | { kind: "ok"; absolute: string; relative: string }
-  | { kind: "missing"; relative: string }
+  | { kind: "missing"; absolute: string; relative: string }
   | { kind: "locked"; relative: string; pattern: string }
   | { kind: "outside"; requested: string };
 
@@ -21,6 +21,32 @@ async function realpathOrUndefined(target: string): Promise<string | undefined> 
     return await realpath(target);
   } catch {
     return undefined;
+  }
+}
+
+async function existsAsLink(target: string): Promise<boolean> {
+  try {
+    return (await lstat(target)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * For a path that does not exist yet, resolves its nearest existing parent
+ * and returns where the path would really be created.
+ */
+async function resolveMissing(absolute: string): Promise<string | undefined> {
+  let parent = path.dirname(absolute);
+  const rest = [path.basename(absolute)];
+  while (true) {
+    const real = await realpathOrUndefined(parent);
+    if (real !== undefined) return path.join(real, ...rest);
+    if (await existsAsLink(parent)) return undefined; // dangling link in the chain
+    const next = path.dirname(parent);
+    if (next === parent) return undefined;
+    rest.unshift(path.basename(parent));
+    parent = next;
   }
 }
 
@@ -70,9 +96,14 @@ export class Workspace {
       return { kind: "locked", relative, pattern };
     }
 
-    const real = await realpathOrUndefined(absolute);
+    let real = await realpathOrUndefined(absolute);
+    let missing = false;
     if (real === undefined) {
-      return { kind: "missing", relative };
+      // A dangling symlink could point anywhere; writing through it is refused.
+      if (await existsAsLink(absolute)) return { kind: "outside", requested: trimmed };
+      real = await resolveMissing(absolute);
+      if (real === undefined) return { kind: "outside", requested: trimmed };
+      missing = true;
     }
     if (!isWithin(this.root, real)) {
       return { kind: "outside", requested: trimmed };
@@ -84,7 +115,9 @@ export class Workspace {
       return { kind: "locked", relative, pattern: realPattern };
     }
 
-    return { kind: "ok", absolute: real, relative };
+    return missing
+      ? { kind: "missing", absolute: real, relative }
+      : { kind: "ok", absolute: real, relative };
   }
 
   /** Path shown in the header, with the home folder shortened to "~". */
