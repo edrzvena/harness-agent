@@ -17,8 +17,8 @@ import {
   type ToolCall,
 } from "./types.ts";
 
-/** Default model. Override with QLOOP_MODEL. */
-export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
+/** Default model: the cheapest current Claude model. Override with QLOOP_MODEL. */
+export const DEFAULT_CLAUDE_MODEL = "claude-haiku-5-5";
 
 /** Reasoning effort. Override with QLOOP_EFFORT. */
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";

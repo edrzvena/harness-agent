@@ -67,7 +67,8 @@ qloop
 
 qloop reads its own `.env` (next to its `package.json`), never the `.env` of the project
 it works in, which stays locked. Variables set in your shell win over the file.
-`QLOOP_MODEL` picks another Claude model (default `claude-opus-5-5`) and `QLOOP_EFFORT`
+`QLOOP_MODEL` picks another Claude model (default `claude-haiku-5-5`, the cheapest; `claude-sonnet-5-5`
+or `claude-opus-5-5` are smarter but cost more) and `QLOOP_EFFORT`
 sets the reasoning effort: `low`, `medium`, `high` (default), `xhigh` or `max`.
 
 ### Try it on the demo project

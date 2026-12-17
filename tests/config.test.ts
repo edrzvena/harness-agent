@@ -5,10 +5,10 @@ import { loadEnvFile, readConfig } from "../src/config.ts";
 import { createTempProject } from "./helpers.ts";
 
 describe("readConfig", () => {
-  it("reads the key and falls back to Claude Opus 5.5 at high effort", () => {
+  it("reads the key and falls back to Claude Haiku 5.5 at high effort", () => {
     expect(readConfig({ ANTHROPIC_API_KEY: " k " })).toEqual({
       apiKey: "k",
-      model: "claude-opus-5-5",
+      model: "claude-haiku-5-5",
       effort: "high",
     });
   });
