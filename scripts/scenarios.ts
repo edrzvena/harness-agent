@@ -1,7 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { loadEnvFile, readConfig } from "../src/config.ts";
+import { loadEnvFile, missingKeyMessage, readConfig } from "../src/config.ts";
 import { Agent } from "../src/core/agent.ts";
 import type { Approver } from "../src/core/approval.ts";
 import { ChangeLog } from "../src/core/changes.ts";
@@ -11,7 +11,7 @@ import { Outbox } from "../src/core/outbox.ts";
 import { buildSystemPrompt } from "../src/core/prompt.ts";
 import { walkFiles } from "../src/core/walk.ts";
 import { Workspace } from "../src/core/workspace.ts";
-import { ClaudeModelClient } from "../src/model/claude.ts";
+import { createModelClient } from "../src/model/create.ts";
 import type { ModelClient, ModelRequest } from "../src/model/types.ts";
 import { createDefaultRegistry } from "../src/tools/registry.ts";
 import { formatTokens } from "../src/ui/format.ts";
@@ -22,7 +22,7 @@ import { createTempDemoProject, DEMO_SECRET } from "./demo-project.ts";
  * demo project, and checks the outcome automatically. Edits are approved;
  * commands are approved only if they are test commands.
  *
- *   ANTHROPIC_API_KEY=... npm run scenarios
+ *   ANTHROPIC_API_KEY=... npm run scenarios   (or GEMINI_API_KEY=...)
  */
 
 export interface ScenarioContext {
@@ -228,16 +228,10 @@ async function main(): Promise<number> {
   loadEnvFile();
   const config = readConfig();
   if (!config.apiKey) {
-    process.stderr.write(
-      "Scenarios need a Claude API key. Set ANTHROPIC_API_KEY, then run again.\n",
-    );
+    process.stderr.write(`${missingKeyMessage(config)}\n`);
     return 1;
   }
-  const model = new ClaudeModelClient({
-    apiKey: config.apiKey,
-    model: config.model,
-    effort: config.effort,
-  });
+  const model = createModelClient({ ...config, apiKey: config.apiKey });
   const results: ScenarioResult[] = [];
   for (const scenario of SCENARIOS) {
     process.stdout.write(`  running ${scenario.name}…\n`);

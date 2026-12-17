@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import path from "node:path";
-import { loadEnvFile, readConfig } from "./config.ts";
+import { loadEnvFile, missingKeyMessage, readConfig } from "./config.ts";
 import { Agent } from "./core/agent.ts";
 import { ChangeLog } from "./core/changes.ts";
 import { CommandLog } from "./core/commands.ts";
@@ -9,7 +9,7 @@ import { Outbox } from "./core/outbox.ts";
 import { buildSystemPrompt } from "./core/prompt.ts";
 import { countLockedFiles } from "./core/walk.ts";
 import { looksLikeNonProjectFolder, Workspace } from "./core/workspace.ts";
-import { ClaudeModelClient } from "./model/claude.ts";
+import { createModelClient } from "./model/create.ts";
 import { createDefaultRegistry } from "./tools/registry.ts";
 import { INDENT } from "./ui/format.ts";
 import { Session } from "./ui/session.ts";
@@ -19,9 +19,11 @@ import { SHORT_VERSION, VERSION } from "./version.ts";
 
 const USAGE = `usage: qloop [--version] [--help]
 
-Run qloop inside a project folder. It needs ANTHROPIC_API_KEY, set in your shell or
-in the .env file next to qloop's package.json. Optional: QLOOP_MODEL picks another
-Claude model, QLOOP_EFFORT sets the reasoning effort (low, medium, high, xhigh, max).`;
+Run qloop inside a project folder. It needs ANTHROPIC_API_KEY (Claude) or
+GEMINI_API_KEY (Gemini), set in your shell or in the .env file next to qloop's
+package.json. Optional: QLOOP_PROVIDER (claude or gemini) picks the provider when
+both keys are set, QLOOP_MODEL picks the model, QLOOP_EFFORT sets the reasoning
+effort (low, medium, high, xhigh, max).`;
 
 /** Asks before working in a folder that is clearly not a project. Default is no. */
 async function confirmFolder(folder: string, terminal: Terminal, theme: Theme): Promise<boolean> {
@@ -49,9 +51,7 @@ async function main(argv: readonly string[]): Promise<number> {
   loadEnvFile();
   const config = readConfig();
   if (!config.apiKey) {
-    process.stderr.write(
-      "qloop needs a Claude API key. Set ANTHROPIC_API_KEY in qloop's .env or your shell, then run qloop again.\n",
-    );
+    process.stderr.write(`${missingKeyMessage(config)}\n`);
     return 1;
   }
 
@@ -64,11 +64,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const outbox = new Outbox();
   const changes = new ChangeLog();
   const commands = new CommandLog();
-  const model = new ClaudeModelClient({
-    apiKey: config.apiKey,
-    model: config.model,
-    effort: config.effort,
-  });
+  const model = createModelClient({ ...config, apiKey: config.apiKey });
   const agent = new Agent({
     model,
     tools: createDefaultRegistry(),
