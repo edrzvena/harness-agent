@@ -267,6 +267,7 @@ export class Session {
           if (error instanceof ModelError && error.kind === "rate_limit" && !rateLimitRetried) {
             rateLimitRetried = true;
             next = await this.#countdown(
+              error.message,
               error.retryAfterSeconds ?? 10,
               screen,
               input.renewSignal(),
@@ -347,11 +348,16 @@ export class Session {
     return "stop";
   }
 
-  async #countdown(seconds: number, screen: TurnScreen, signal: AbortSignal): Promise<NextStep> {
+  async #countdown(
+    reason: string,
+    seconds: number,
+    screen: TurnScreen,
+    signal: AbortSignal,
+  ): Promise<NextStep> {
     const { theme } = this.#o;
     try {
       for (let left = seconds; left > 0; left--) {
-        screen.status(theme.dim(`${INDENT}rate limited · retrying in ${left}s · esc to cancel`));
+        screen.status(theme.dim(`${INDENT}${reason} · retrying in ${left}s · esc to cancel`));
         await sleep(1000, signal);
       }
       return "retry";
@@ -363,6 +369,7 @@ export class Session {
 
   async #explainError(error: unknown, screen: TurnScreen, input: TurnInput): Promise<NextStep> {
     const { theme } = this.#o;
+    const { displayName, keyVariable } = this.#o.agent.model;
     if (!(error instanceof ModelError)) {
       const message = error instanceof Error ? error.message : String(error);
       screen.notice(theme.red(`${INDENT}unexpected error: ${message}`));
@@ -374,13 +381,12 @@ export class Session {
         screen.notice(theme.dim(`${INDENT}stopped`));
         return "stop";
       case "auth":
-        screen.notice(theme.red(`${INDENT}Groq rejected the key. Check GROQ_API_KEY.`));
+        screen.notice(theme.red(`${INDENT}${displayName} rejected the key. Check ${keyVariable}.`));
         this.#exitCode = 1;
         return "stop";
       case "rate_limit":
       case "connection": {
-        const reason = error.kind === "rate_limit" ? "rate limited" : "can't reach Groq";
-        screen.notice(theme.amber(`${INDENT}${reason} · r to retry, any other key to stop`));
+        screen.notice(theme.amber(`${INDENT}${error.message} · r to retry, any other key to stop`));
         const key = await input.nextKey();
         return key?.name === "r" ? "retry" : "stop";
       }
@@ -389,10 +395,17 @@ export class Session {
           theme.red(`${INDENT}the model sent a broken tool call ${theme.dim("· try rephrasing")}`),
         );
         return "stop";
+      case "refused":
+        screen.notice(
+          theme.red(
+            `${INDENT}${displayName} declined this request ${theme.dim("· try rephrasing")}`,
+          ),
+        );
+        return "stop";
       case "other":
         screen.notice(
           theme.red(
-            `${INDENT}Groq returned an error: ${firstLine(error.message)} ${theme.dim("· try again")}`,
+            `${INDENT}${displayName} returned an error: ${firstLine(error.message)} ${theme.dim("· try again")}`,
           ),
         );
         return "stop";

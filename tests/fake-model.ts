@@ -16,7 +16,9 @@ export type ScriptedReply =
  * copy of every request so tests can inspect what was sent.
  */
 export class FakeModel implements ModelClient {
-  readonly provider = "fake";
+  readonly provider = "claude";
+  readonly displayName = "Claude";
+  readonly keyVariable = "ANTHROPIC_API_KEY";
   readonly model = "fake-model";
   readonly requests: ModelRequest[] = [];
   #replies: ScriptedReply[];

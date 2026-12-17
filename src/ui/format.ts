@@ -28,7 +28,7 @@ export interface HeaderInfo {
   lockedFiles: number;
 }
 
-/** `qloop 0.1 · ~/projects/app · groq · 3 files locked` */
+/** `qloop 0.1 · ~/projects/app · claude · 3 files locked` */
 export function formatHeader(info: HeaderInfo, theme: Theme): string {
   const locked = `${plural(info.lockedFiles, "file")} locked`;
   return `qloop ${info.version} ${theme.dim(`· ${info.folder} · ${info.provider} · ${locked}`)}`;

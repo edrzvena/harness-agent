@@ -32,16 +32,23 @@ export class CommandLog {
 }
 
 const MAX_OUTPUT_CHARS = 1_000_000;
+
+/** Credentials that commands must never see. */
+const HIDDEN_VARIABLES: ReadonlySet<string> = new Set([
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "GROQ_API_KEY",
+]);
 const KILL_GRACE_MS = 2000;
 
 /**
- * Environment for commands: the provider key and qloop settings are removed,
- * so a command like `env` cannot leak them into the conversation.
+ * Environment for commands: provider credentials and qloop settings are
+ * removed, so a command like `env` cannot leak them into the conversation.
  */
 export function commandEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const clean: NodeJS.ProcessEnv = { ...env, NO_COLOR: "1", FORCE_COLOR: "0" };
   for (const key of Object.keys(clean)) {
-    if (key === "GROQ_API_KEY" || key.startsWith("QLOOP_")) delete clean[key];
+    if (HIDDEN_VARIABLES.has(key) || key.startsWith("QLOOP_")) delete clean[key];
   }
   return clean;
 }

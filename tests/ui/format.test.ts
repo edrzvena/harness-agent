@@ -20,10 +20,10 @@ describe("format", () => {
 
   it("formats the header on one line", () => {
     const header = formatHeader(
-      { version: "0.1", folder: "~/projects/app", provider: "groq", lockedFiles: 3 },
+      { version: "0.1", folder: "~/projects/app", provider: "claude", lockedFiles: 3 },
       plainTheme,
     );
-    expect(header).toBe("qloop 0.1 · ~/projects/app · groq · 3 files locked");
+    expect(header).toBe("qloop 0.1 · ~/projects/app · claude · 3 files locked");
   });
 
   it("aligns activity details in a right column", () => {
@@ -64,9 +64,9 @@ describe("format", () => {
     const outbox = new Outbox(() => new Date("2026-12-17T10:42:00"));
     outbox.record({ kind: "file", label: "src/a.ts", size: "88 lines", status: "sent" });
     outbox.record({ kind: "file", label: ".env", size: "", status: "locked" });
-    const view = formatOutbox(outbox.entries, outbox.summary(), "groq", plainTheme);
+    const view = formatOutbox(outbox.entries, outbox.summary(), "claude", plainTheme);
 
-    expect(view).toContain("sent to groq this session");
+    expect(view).toContain("sent to claude this session");
     expect(view).toContain("1 file");
     expect(view).toMatch(/10:42 {2}src\/a\.ts +88 lines/);
     expect(view).toMatch(/10:42 {2}\.env +locked · not sent/);

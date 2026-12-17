@@ -29,9 +29,15 @@ describe("runShellCommand", () => {
     expect(run.durationMs).toBeLessThan(5000);
   });
 
-  it("never passes the Groq key or qloop settings to commands", () => {
-    const env = commandEnvironment({ GROQ_API_KEY: "k", QLOOP_MODEL: "m", PATH: "/bin" });
-    expect(env.GROQ_API_KEY).toBeUndefined();
+  it("never passes provider keys or qloop settings to commands", () => {
+    const env = commandEnvironment({
+      ANTHROPIC_API_KEY: "k",
+      ANTHROPIC_AUTH_TOKEN: "t",
+      QLOOP_MODEL: "m",
+      PATH: "/bin",
+    });
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
     expect(env.QLOOP_MODEL).toBeUndefined();
     expect(env.PATH).toBe("/bin");
   });

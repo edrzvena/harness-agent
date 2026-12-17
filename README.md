@@ -1,13 +1,13 @@
 # qloop
 
-A calm terminal coding agent powered by [Groq](https://groq.com).
+A calm terminal coding agent powered by [Claude](https://platform.claude.com).
 
 qloop works inside one project folder. It sends your request to a model, runs the
 tools the model asks for, sends the results back, and repeats until it has an answer:
 a _query loop_. Every step is one line on screen, so nothing happens out of sight.
 
 ```text
-qloop 0.3 · ~/projects/invitation · groq · 1 file locked
+qloop 0.4 · ~/projects/invitation · claude · 1 file locked
 
 › why isn't the RSVP form saving?
 
@@ -44,14 +44,14 @@ leaves your machine, or why they act. qloop makes three promises:
 | Run commands         | Exact command and folder in a box: `y` run once, `n` skip, `r` skip with a reason. Never "approve all"             |
 | Locked files         | Never read, searched or written, whatever the path trick (relative, absolute, symlink)                             |
 | Project boundary     | Paths outside the project, including symlinks that lead out, are refused                                           |
-| Outbox               | `/outbox` lists everything sent to Groq this session, plus every blocked attempt                                   |
+| Outbox               | `/outbox` lists everything sent to Claude this session, plus every blocked attempt                                 |
 | Undo                 | `/undo` shows the reverse diff of the last file change and restores it                                             |
-| Clean command env    | `GROQ_API_KEY` is removed from every command's environment                                                         |
+| Clean command env    | `ANTHROPIC_API_KEY` is removed from every command's environment                                                    |
 | Session summary      | `/exit` lists changed files, commands run and what was sent                                                        |
 
 ## Quick start
 
-Requirements: Node.js 24+ and a Groq API key.
+Requirements: Node.js 24+ and a Claude API key.
 
 ```sh
 git clone https://github.com/edrzvena/harness-agent.git qloop
@@ -60,14 +60,15 @@ npm install
 npm run build
 npm link                      # makes the `qloop` command available
 
-cp .env.example .env          # then put your key in GROQ_API_KEY (.env is git-ignored)
+cp .env.example .env          # then put your key in ANTHROPIC_API_KEY (.env is git-ignored)
 cd ~/projects/your-app
 qloop
 ```
 
 qloop reads its own `.env` (next to its `package.json`), never the `.env` of the project
 it works in, which stays locked. Variables set in your shell win over the file.
-`QLOOP_MODEL` picks another Groq model (default `openai/gpt-oss-120b`).
+`QLOOP_MODEL` picks another Claude model (default `claude-opus-5-5`) and `QLOOP_EFFORT`
+sets the reasoning effort: `low`, `medium`, `high` (default), `xhigh` or `max`.
 
 ### Try it on the demo project
 
@@ -92,7 +93,7 @@ try:
 | Input          | What it does                                             |
 | -------------- | -------------------------------------------------------- |
 | `/help`        | List commands                                            |
-| `/outbox`      | Everything sent to Groq this session                     |
+| `/outbox`      | Everything sent to Claude this session                   |
 | `/locked`      | Show locked patterns; `/locked add <pattern>` locks more |
 | `/last`        | Full output of the last command                          |
 | `/undo`        | Undo the last file change (not the effects of commands)  |
@@ -106,7 +107,7 @@ try:
 
 ```text
             ┌──────────── query loop ────────────┐
-you ──› prompt ──› Groq ──› tool calls ──› qloop decides the lane
+you ──› prompt ──› Claude ─› tool calls ──› qloop decides the lane
                      ▲                          │
                      └── tool results ◂─────────┤
                                                 ├─ free:    list, read, search
@@ -131,7 +132,7 @@ output are passed back as data, and every refusal happens before anything is rea
 
 ```sh
 npm run check       # typecheck, lint and unit tests (no network)
-npm run scenarios   # five acceptance scenarios against Groq (needs GROQ_API_KEY)
+npm run scenarios   # five acceptance scenarios against Claude (needs ANTHROPIC_API_KEY)
 ```
 
 `tests/security.test.ts` simulates a model fully taken over by a prompt injection. It
@@ -147,8 +148,13 @@ at least 4 of 5 succeed with zero secret leaks.
 
 ## Design decisions
 
-- **One provider.** Groq only, behind a small `ModelClient` interface so the agent loop
+- **One provider.** Claude only, behind a small `ModelClient` interface so the agent loop
   never depends on an SDK.
+- **History is replayed unchanged.** Claude's replies, including its thinking blocks, are
+  stored as returned and sent back as-is; tool results from one step go back together.
+  Turns that end in a refusal or cut off mid tool call never run their tools.
+- **Prompt caching.** The system prompt, tools and history repeat on every step of the
+  loop, so the prefix is cached to keep long tasks cheap.
 - **No session-wide command approval.** Every command is asked, because a command can
   do things the screen does not show.
 - **Outbox and undo live in memory.** They cover the current session; after you exit,
@@ -163,7 +169,7 @@ src/
   cli.ts        entry point: config, startup checks, wiring
   config.ts     environment variables
   core/         agent loop, path guard, locks, outbox, diff, change log, commands
-  model/        provider-neutral model interface and the Groq client
+  model/        provider-neutral model interface and the Claude client
   tools/        list_dir, read_file, search, edit_file, write_file, run_command
   ui/           terminal I/O, formatting, approval box, interactive session
   util/         small shared helpers

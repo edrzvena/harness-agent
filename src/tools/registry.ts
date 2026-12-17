@@ -11,7 +11,7 @@ import {
   type ToolResult,
 } from "./types.ts";
 
-/** Tool definition in the OpenAI-compatible format Groq expects. */
+/** Provider-neutral tool definition; each model client converts it to its own format. */
 export interface ToolDefinition {
   type: "function";
   function: { name: string; description: string; parameters: JsonSchemaObject };
