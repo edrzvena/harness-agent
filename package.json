@@ -20,7 +20,9 @@
     "test:watch": "vitest",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "demo": "node scripts/demo-project.ts",
+    "scenarios": "node scripts/scenarios.ts"
   },
   "license": "UNLICENSED",
   "private": true,
