@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import path from "node:path";
-import { readConfig } from "./config.ts";
+import { loadEnvFile, readConfig } from "./config.ts";
 import { Agent } from "./core/agent.ts";
 import { ChangeLog } from "./core/changes.ts";
 import { CommandLog } from "./core/commands.ts";
@@ -19,8 +19,8 @@ import { SHORT_VERSION, VERSION } from "./version.ts";
 
 const USAGE = `usage: qloop [--version] [--help]
 
-Run qloop inside a project folder. It needs GROQ_API_KEY in the environment.
-Optional: QLOOP_MODEL picks a different Groq model.`;
+Run qloop inside a project folder. It needs GROQ_API_KEY, set in your shell or in
+the .env file next to qloop's package.json. Optional: QLOOP_MODEL picks another model.`;
 
 /** Asks before working in a folder that is clearly not a project. Default is no. */
 async function confirmFolder(folder: string, terminal: Terminal, theme: Theme): Promise<boolean> {
@@ -45,9 +45,12 @@ async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
 
+  loadEnvFile();
   const config = readConfig();
   if (!config.apiKey) {
-    process.stderr.write("qloop needs a Groq API key. Set GROQ_API_KEY, then run qloop again.\n");
+    process.stderr.write(
+      "qloop needs a Groq API key. Set GROQ_API_KEY in qloop's .env or your shell, then run qloop again.\n",
+    );
     return 1;
   }
 

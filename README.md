@@ -60,11 +60,13 @@ npm install
 npm run build
 npm link                      # makes the `qloop` command available
 
-export GROQ_API_KEY=your-key  # keep it in your shell, never in a repo
+cp .env.example .env          # then put your key in GROQ_API_KEY (.env is git-ignored)
 cd ~/projects/your-app
 qloop
 ```
 
+qloop reads its own `.env` (next to its `package.json`), never the `.env` of the project
+it works in, which stays locked. Variables set in your shell win over the file.
 `QLOOP_MODEL` picks another Groq model (default `openai/gpt-oss-120b`).
 
 ### Try it on the demo project

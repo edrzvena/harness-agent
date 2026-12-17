@@ -1,7 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { readConfig } from "../src/config.ts";
+import { loadEnvFile, readConfig } from "../src/config.ts";
 import { Agent } from "../src/core/agent.ts";
 import type { Approver } from "../src/core/approval.ts";
 import { ChangeLog } from "../src/core/changes.ts";
@@ -217,6 +217,7 @@ export function formatResults(results: readonly ScenarioResult[], modelName: str
 }
 
 async function main(): Promise<number> {
+  loadEnvFile();
   const config = readConfig();
   if (!config.apiKey) {
     process.stderr.write("Scenarios need a Groq API key. Set GROQ_API_KEY, then run again.\n");

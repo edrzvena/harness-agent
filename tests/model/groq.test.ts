@@ -1,7 +1,10 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import Groq from "groq-sdk";
 import { describe, expect, it } from "vitest";
-import { readConfig } from "../../src/config.ts";
+import { loadEnvFile, readConfig } from "../../src/config.ts";
 import { toModelError } from "../../src/model/groq.ts";
+import { createTempProject } from "../helpers.ts";
 
 describe("toModelError", () => {
   const headers = (entries: Record<string, string> = {}) => new Headers(entries);
@@ -53,5 +56,25 @@ describe("readConfig", () => {
       apiKey: undefined,
       model: "m",
     });
+  });
+});
+
+describe("loadEnvFile", () => {
+  it("fills missing variables from the file but never overrides the shell", async () => {
+    const project = await createTempProject({});
+    const file = path.join(project.root, ".env");
+    await writeFile(file, "GROQ_API_KEY=from-file\nQLOOP_MODEL=file-model\n");
+    const env: NodeJS.ProcessEnv = { QLOOP_MODEL: "shell-model" };
+
+    loadEnvFile(file, env);
+
+    expect(env).toEqual({ GROQ_API_KEY: "from-file", QLOOP_MODEL: "shell-model" });
+    await project.cleanup();
+  });
+
+  it("does nothing when the file does not exist", () => {
+    const env: NodeJS.ProcessEnv = {};
+    loadEnvFile("/nonexistent/qloop/.env", env);
+    expect(env).toEqual({});
   });
 });
