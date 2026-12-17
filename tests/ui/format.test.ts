@@ -77,10 +77,36 @@ describe("format", () => {
       {
         minutes: 0,
         steps: 9,
+        changed: [],
+        ran: [],
         sent: { files: 2, listings: 0, searches: 1, outputs: 0, blocked: 1 },
       },
       plainTheme,
     );
     expect(summary).toBe("  session · <1 min · 9 steps\n\n  sent     2 files, 1 search");
+  });
+
+  it("lists changed files and commands run in the session summary", () => {
+    const summary = formatSessionSummary(
+      {
+        minutes: 12,
+        steps: 9,
+        changed: [
+          { path: "src/lib/sheets.ts", added: 2, removed: 1 },
+          { path: "README.md", added: 8, removed: 0 },
+        ],
+        ran: [{ command: "npm test", count: 2 }],
+        sent: { files: 2, listings: 0, searches: 0, outputs: 1, blocked: 0 },
+      },
+      plainTheme,
+    );
+    expect(summary.split("\n")).toEqual([
+      "  session · 12 min · 9 steps",
+      "",
+      "  changed  src/lib/sheets.ts          +2 −1",
+      "           README.md                  +8 −0",
+      "  ran      npm test                   2×",
+      "  sent     2 files, 1 output",
+    ]);
   });
 });

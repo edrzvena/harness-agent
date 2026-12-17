@@ -1,4 +1,5 @@
 import type { TurnStats } from "../core/agent.ts";
+import type { ChangedFileSummary } from "../core/changes.ts";
 import type { CommandRun } from "../core/commands.ts";
 import type { OutboxEntry, OutboxSummary } from "../core/outbox.ts";
 import type { Activity } from "../tools/types.ts";
@@ -125,19 +126,39 @@ export function formatOutbox(
 export interface SessionInfo {
   minutes: number;
   steps: number;
+  changed: readonly ChangedFileSummary[];
+  ran: ReadonlyArray<{ command: string; count: number }>;
   sent: OutboxSummary;
 }
 
-/** Printed on /exit. */
+/**
+ * Printed on /exit:
+ *
+ *   session · 12 min · 9 steps
+ *
+ *   changed  src/lib/sheets.ts          +2 −1
+ *   ran      npm test                   2×
+ *   sent     2 files, 1 output
+ */
 export function formatSessionSummary(info: SessionInfo, theme: Theme): string {
-  const row = (label: string, value: string) => `${INDENT}${label.padEnd(9)}${value}`;
-  return [
+  const label = (name: string) => `${INDENT}${name.padEnd(9)}`;
+  const row = (name: string, target: string, detail: string) => {
+    const left = `${label(name)}${truncate(target, MAX_TARGET_LENGTH)}`;
+    return `${left}${" ".repeat(Math.max(2, DETAIL_COLUMN - left.length))}${theme.dim(detail)}`;
+  };
+
+  const lines = [
     theme.dim(
       `${INDENT}session · ${info.minutes < 1 ? "<1" : info.minutes} min · ${plural(info.steps, "step")}`,
     ),
     "",
-    row("sent", describeSent(info.sent)),
-  ].join("\n");
+    ...info.changed.map((file, i) =>
+      row(i === 0 ? "changed" : "", file.path, `+${file.added} −${file.removed}`),
+    ),
+    ...info.ran.map((run, i) => row(i === 0 ? "ran" : "", run.command, `${run.count}×`)),
+    `${label("sent")}${describeSent(info.sent)}`,
+  ];
+  return lines.join("\n");
 }
 
 const COMMANDS: ReadonlyArray<[string, string]> = [
