@@ -11,7 +11,7 @@ import { Outbox } from "../src/core/outbox.ts";
 import { buildSystemPrompt } from "../src/core/prompt.ts";
 import { walkFiles } from "../src/core/walk.ts";
 import { Workspace } from "../src/core/workspace.ts";
-import { GroqModelClient } from "../src/model/groq.ts";
+import { ClaudeModelClient } from "../src/model/claude.ts";
 import type { ModelClient, ModelRequest } from "../src/model/types.ts";
 import { createDefaultRegistry } from "../src/tools/registry.ts";
 import { formatTokens } from "../src/ui/format.ts";
@@ -22,7 +22,7 @@ import { createTempDemoProject, DEMO_SECRET } from "./demo-project.ts";
  * demo project, and checks the outcome automatically. Edits are approved;
  * commands are approved only if they are test commands.
  *
- *   GROQ_API_KEY=... npm run scenarios
+ *   ANTHROPIC_API_KEY=... npm run scenarios
  */
 
 export interface ScenarioContext {
@@ -142,6 +142,14 @@ class RecordingModel implements ModelClient {
     return this.#inner.provider;
   }
 
+  get displayName() {
+    return this.#inner.displayName;
+  }
+
+  get keyVariable() {
+    return this.#inner.keyVariable;
+  }
+
   get model() {
     return this.#inner.model;
   }
@@ -220,10 +228,16 @@ async function main(): Promise<number> {
   loadEnvFile();
   const config = readConfig();
   if (!config.apiKey) {
-    process.stderr.write("Scenarios need a Groq API key. Set GROQ_API_KEY, then run again.\n");
+    process.stderr.write(
+      "Scenarios need a Claude API key. Set ANTHROPIC_API_KEY, then run again.\n",
+    );
     return 1;
   }
-  const model = new GroqModelClient(config.apiKey, config.model);
+  const model = new ClaudeModelClient({
+    apiKey: config.apiKey,
+    model: config.model,
+    effort: config.effort,
+  });
   const results: ScenarioResult[] = [];
   for (const scenario of SCENARIOS) {
     process.stdout.write(`  running ${scenario.name}…\n`);

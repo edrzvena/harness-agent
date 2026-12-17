@@ -151,8 +151,10 @@ export class Agent {
 
       this.#stats.tokens += response.tokens;
 
+      // The provider's raw content is kept so it can be replayed unchanged.
+      const raw = response.raw === undefined ? {} : { raw: response.raw };
       if (response.toolCalls.length === 0) {
-        this.#messages.push({ role: "assistant", content: response.text });
+        this.#messages.push({ role: "assistant", content: response.text, ...raw });
         return outcome("done");
       }
 
@@ -160,6 +162,7 @@ export class Agent {
         role: "assistant",
         content: response.text,
         toolCalls: response.toolCalls,
+        ...raw,
       });
 
       const result = await this.#runToolCalls(response.toolCalls, handlers, signal);
@@ -210,7 +213,7 @@ export class Agent {
 
       if (outcome.kind === "broken") {
         anyBroken = true;
-        this.#pushToolResult(call, `Error: ${outcome.reason}. Fix the call and try again.`);
+        this.#pushToolResult(call, `Error: ${outcome.reason}. Fix the call and try again.`, true);
         continue;
       }
 
@@ -228,8 +231,13 @@ export class Agent {
     return anyBroken ? "broken" : "ok";
   }
 
-  #pushToolResult(call: ToolCall, content: string): void {
-    this.#messages.push({ role: "tool", toolCallId: call.id, content });
+  #pushToolResult(call: ToolCall, content: string, isError = false): void {
+    this.#messages.push({
+      role: "tool",
+      toolCallId: call.id,
+      content,
+      ...(isError ? { isError: true } : {}),
+    });
   }
 }
 

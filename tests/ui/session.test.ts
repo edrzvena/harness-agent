@@ -53,7 +53,7 @@ describe("Session", () => {
       workspace,
       changes,
       commands,
-      header: { version: "0.1", folder: "~/app", provider: "groq" },
+      header: { version: "0.1", folder: "~/app", provider: "claude" },
       lockedFiles: 1,
     });
     const code = await session.run();
@@ -183,7 +183,7 @@ describe("Session", () => {
     );
 
     expect(code).toBe(0);
-    expect(output).toContain("qloop 0.1 · ~/app · groq · 1 file locked\n");
+    expect(output).toContain("qloop 0.1 · ~/app · claude · 1 file locked\n");
     expect(output).toMatch(/› what is x\?\n\n {2}read {2}src\/app\.ts +1 line\n\n {2}x is 1\.\n/);
     expect(output).toContain("  1 step · 1.5k tokens · 1 file sent\n");
   });
@@ -229,17 +229,17 @@ describe("Session", () => {
     });
 
     expect(code).toBe(1);
-    expect(output).toContain("Groq rejected the key. Check GROQ_API_KEY.");
+    expect(output).toContain("Claude rejected the key. Check ANTHROPIC_API_KEY.");
     expect(output).not.toContain("never read");
   });
 
-  it("offers a retry when Groq is unreachable, and keeps the message", async () => {
+  it("offers a retry when Claude is unreachable, and keeps the message", async () => {
     const { output } = await runSession(
-      [{ error: new ModelError("connection", "down") }, { text: "back online" }],
+      [{ error: new ModelError("connection", "can't reach Claude") }, { text: "back online" }],
       { lines: ["hi"], keys: ["r"], interactive: true },
     );
 
-    expect(output).toContain("can't reach Groq · r to retry");
+    expect(output).toContain("can't reach Claude · r to retry");
     expect(output).toContain("  back online\n");
   });
 });

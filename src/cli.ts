@@ -9,7 +9,7 @@ import { Outbox } from "./core/outbox.ts";
 import { buildSystemPrompt } from "./core/prompt.ts";
 import { countLockedFiles } from "./core/walk.ts";
 import { looksLikeNonProjectFolder, Workspace } from "./core/workspace.ts";
-import { GroqModelClient } from "./model/groq.ts";
+import { ClaudeModelClient } from "./model/claude.ts";
 import { createDefaultRegistry } from "./tools/registry.ts";
 import { INDENT } from "./ui/format.ts";
 import { Session } from "./ui/session.ts";
@@ -19,8 +19,9 @@ import { SHORT_VERSION, VERSION } from "./version.ts";
 
 const USAGE = `usage: qloop [--version] [--help]
 
-Run qloop inside a project folder. It needs GROQ_API_KEY, set in your shell or in
-the .env file next to qloop's package.json. Optional: QLOOP_MODEL picks another model.`;
+Run qloop inside a project folder. It needs ANTHROPIC_API_KEY, set in your shell or
+in the .env file next to qloop's package.json. Optional: QLOOP_MODEL picks another
+Claude model, QLOOP_EFFORT sets the reasoning effort (low, medium, high, xhigh, max).`;
 
 /** Asks before working in a folder that is clearly not a project. Default is no. */
 async function confirmFolder(folder: string, terminal: Terminal, theme: Theme): Promise<boolean> {
@@ -49,7 +50,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const config = readConfig();
   if (!config.apiKey) {
     process.stderr.write(
-      "qloop needs a Groq API key. Set GROQ_API_KEY in qloop's .env or your shell, then run qloop again.\n",
+      "qloop needs a Claude API key. Set ANTHROPIC_API_KEY in qloop's .env or your shell, then run qloop again.\n",
     );
     return 1;
   }
@@ -63,7 +64,11 @@ async function main(argv: readonly string[]): Promise<number> {
   const outbox = new Outbox();
   const changes = new ChangeLog();
   const commands = new CommandLog();
-  const model = new GroqModelClient(config.apiKey, config.model);
+  const model = new ClaudeModelClient({
+    apiKey: config.apiKey,
+    model: config.model,
+    effort: config.effort,
+  });
   const agent = new Agent({
     model,
     tools: createDefaultRegistry(),

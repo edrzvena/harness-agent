@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
-
-/** Default Groq model. Override with QLOOP_MODEL. */
-export const DEFAULT_MODEL = "openai/gpt-oss-120b";
+import { DEFAULT_CLAUDE_MODEL, DEFAULT_EFFORT, type Effort } from "./model/claude.ts";
 
 /**
  * qloop's own .env, next to its package.json (one level above src/ and dist/).
@@ -10,15 +8,18 @@ export const DEFAULT_MODEL = "openai/gpt-oss-120b";
  */
 export const QLOOP_ENV_FILE = new URL("../.env", import.meta.url);
 
+const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
+
 export interface Config {
-  /** Undefined when GROQ_API_KEY is not set. Never written anywhere. */
+  /** Undefined when ANTHROPIC_API_KEY is not set. Never written anywhere. */
   apiKey: string | undefined;
   model: string;
+  effort: Effort;
 }
 
 /**
  * Loads qloop's .env into `env` if the file exists. Variables already set in
- * the shell win, so `GROQ_API_KEY=... qloop` always overrides the file.
+ * the shell win, so `ANTHROPIC_API_KEY=... qloop` always overrides the file.
  */
 export function loadEnvFile(
   file: URL | string = QLOOP_ENV_FILE,
@@ -35,12 +36,18 @@ export function loadEnvFile(
   }
 }
 
-/** Reads configuration from environment variables. */
+function isEffort(value: string): value is Effort {
+  return (EFFORTS as readonly string[]).includes(value);
+}
+
+/** Reads configuration from environment variables. Unknown effort values fall back to the default. */
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const apiKey = env.GROQ_API_KEY?.trim();
+  const apiKey = env.ANTHROPIC_API_KEY?.trim();
   const model = env.QLOOP_MODEL?.trim();
+  const effort = env.QLOOP_EFFORT?.trim().toLowerCase() ?? "";
   return {
     apiKey: apiKey ? apiKey : undefined,
-    model: model ? model : DEFAULT_MODEL,
+    model: model ? model : DEFAULT_CLAUDE_MODEL,
+    effort: isEffort(effort) ? effort : DEFAULT_EFFORT,
   };
 }
