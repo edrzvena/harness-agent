@@ -151,7 +151,8 @@ export function formatHelp(theme: Theme): string {
   return [
     ...rows,
     "",
-    theme.dim(`${INDENT}qloop can list, read and search files. Locked files are never read.`),
+    theme.dim(`${INDENT}Reading is free. Every file change and command is shown and asked first.`),
+    theme.dim(`${INDENT}Locked files are never read or changed.`),
   ].join("\n");
 }
 

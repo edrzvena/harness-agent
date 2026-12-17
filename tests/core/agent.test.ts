@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Agent, type AgentEvent } from "../../src/core/agent.ts";
+import { ChangeLog } from "../../src/core/changes.ts";
 import { LockList } from "../../src/core/locks.ts";
 import { Outbox } from "../../src/core/outbox.ts";
 import { Workspace } from "../../src/core/workspace.ts";
 import { ModelError } from "../../src/model/types.ts";
-import { createReadOnlyRegistry } from "../../src/tools/registry.ts";
+import { createDefaultRegistry } from "../../src/tools/registry.ts";
 import { FakeModel, type ScriptedReply } from "../fake-model.ts";
 import { createTempProject, type TempProject } from "../helpers.ts";
 
@@ -29,15 +30,19 @@ describe("Agent", () => {
     const model = new FakeModel(replies);
     const agent = new Agent({
       model,
-      tools: createReadOnlyRegistry(),
-      toolContext: { workspace: await Workspace.open(project.root, new LockList()), outbox },
+      tools: createDefaultRegistry(),
+      toolContext: {
+        workspace: await Workspace.open(project.root, new LockList()),
+        outbox,
+        changes: new ChangeLog(),
+      },
       systemPrompt: "system",
       stepLimit,
     });
     return { agent, model };
   }
 
-  const record = (event: AgentEvent) => events.push(event);
+  const record = { onEvent: (event: AgentEvent) => void events.push(event) };
   const read = (path: string) => ({ name: "read_file", arguments: JSON.stringify({ path }) });
 
   it("answers directly when no tools are needed", async () => {

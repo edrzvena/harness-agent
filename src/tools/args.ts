@@ -32,3 +32,10 @@ export function optionalBoolean(raw: Record<string, unknown>, key: string): bool
   if (typeof value !== "boolean") throw new ToolInputError(`"${key}" must be true or false`);
   return value;
 }
+
+/** A required string that may be empty, e.g. replacement text that deletes something. */
+export function requireText(raw: Record<string, unknown>, key: string): string {
+  const value = raw[key];
+  if (typeof value !== "string") throw new ToolInputError(`"${key}" must be a string`);
+  return value;
+}

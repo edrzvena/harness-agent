@@ -1,10 +1,13 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Agent } from "../../src/core/agent.ts";
+import { ChangeLog } from "../../src/core/changes.ts";
 import { LockList } from "../../src/core/locks.ts";
 import { Outbox } from "../../src/core/outbox.ts";
 import { Workspace } from "../../src/core/workspace.ts";
 import { ModelError } from "../../src/model/types.ts";
-import { createReadOnlyRegistry } from "../../src/tools/registry.ts";
+import { createDefaultRegistry } from "../../src/tools/registry.ts";
 import { Session } from "../../src/ui/session.ts";
 import { plainTheme } from "../../src/ui/theme.ts";
 import { FakeModel, type ScriptedReply } from "../fake-model.ts";
@@ -31,10 +34,11 @@ describe("Session", () => {
     const terminal = new FakeTerminal(terminalOptions);
     const workspace = await Workspace.open(project.root, new LockList());
     const outbox = new Outbox();
+    const model = new FakeModel(replies);
     const agent = new Agent({
-      model: new FakeModel(replies),
-      tools: createReadOnlyRegistry(),
-      toolContext: { workspace, outbox },
+      model,
+      tools: createDefaultRegistry(),
+      toolContext: { workspace, outbox, changes: new ChangeLog() },
       systemPrompt: "system",
       stepLimit,
     });
@@ -48,10 +52,81 @@ describe("Session", () => {
       lockedFiles: 1,
     });
     const code = await session.run();
-    return { code, output: terminal.output };
+    const file = await readFile(path.join(project.root, "src/app.ts"), "utf8");
+    return { code, output: terminal.output, model, file };
   }
 
-  const read = (path: string) => ({ name: "read_file", arguments: JSON.stringify({ path }) });
+  const read = (file: string) => ({ name: "read_file", arguments: JSON.stringify({ path: file }) });
+  const edit = (oldText: string, newText: string) => ({
+    name: "edit_file",
+    arguments: JSON.stringify({ path: "src/app.ts", old_text: oldText, new_text: newText }),
+  });
+
+  describe("approvals", () => {
+    it("applies a change only after y, and shows the diff first", async () => {
+      const { output, file } = await runSession(
+        [{ toolCalls: [edit("x = 1", "x = 2")] }, { text: "Changed." }],
+        { lines: ["set x to 2"], keys: ["y"], interactive: true },
+      );
+      expect(output).toContain("y apply   n skip   r skip + reason   a apply all");
+      expect(output).toMatch(/1 − export const x = 1;/);
+      expect(output).toMatch(/edit {2}src\/app\.ts +\+1 −1/);
+      expect(file).toBe("export const x = 2;\n");
+    });
+
+    it("ignores Enter: only a deliberate key decides", async () => {
+      const { output, file } = await runSession(
+        [{ toolCalls: [edit("x = 1", "x = 2")] }, { text: "Okay." }],
+        { lines: ["set x to 2"], keys: ["return space n"], interactive: true },
+      );
+      expect(output).toMatch(/edit {2}src\/app\.ts +skipped/);
+      expect(file).toBe("export const x = 1;\n");
+    });
+
+    it("sends the reason typed after r to the model", async () => {
+      const { model, file } = await runSession(
+        [{ toolCalls: [edit("x = 1", "x = 2")] }, { text: "Understood." }],
+        { lines: ["set x to 2", "use 3 instead"], keys: ["r"], interactive: true },
+      );
+      expect(JSON.stringify(model.requests[1]?.messages)).toContain("use 3 instead");
+      expect(file).toBe("export const x = 1;\n");
+    });
+
+    it("a applies every file change in this task after one prompt", async () => {
+      const { output, file } = await runSession(
+        [
+          { toolCalls: [edit("x = 1", "x = 2")] },
+          { toolCalls: [edit("x = 2", "x = 3")] },
+          { text: "Done." },
+        ],
+        { lines: ["bump x twice"], keys: ["a"], interactive: true },
+      );
+      expect(output.match(/a apply all/g)).toHaveLength(1);
+      expect(file).toBe("export const x = 3;\n");
+    });
+
+    it("forgets apply-all when the user sends a new message", async () => {
+      const { output, file } = await runSession(
+        [
+          { toolCalls: [edit("x = 1", "x = 2")] },
+          { text: "One." },
+          { toolCalls: [edit("x = 2", "x = 3")] },
+          { text: "Two." },
+        ],
+        { lines: ["first", "second"], keys: ["a", "n"], interactive: true },
+      );
+      expect(output.match(/a apply all/g)).toHaveLength(2);
+      expect(file).toBe("export const x = 2;\n");
+    });
+
+    it("declines changes when there is no interactive terminal", async () => {
+      const { file } = await runSession(
+        [{ toolCalls: [edit("x = 1", "x = 2")] }, { text: "Could not." }],
+        { lines: ["set x to 2"] },
+      );
+      expect(file).toBe("export const x = 1;\n");
+    });
+  });
 
   it("renders a full turn: activity, answer, summary", async () => {
     const { code, output } = await runSession(

@@ -1,6 +1,7 @@
 import { type ChatMessage, type ModelClient, ModelError, type ToolCall } from "../model/types.ts";
 import type { ToolCallOutcome, ToolRegistry } from "../tools/registry.ts";
 import type { Activity, ToolContext } from "../tools/types.ts";
+import { type Approver, declineAll } from "./approval.ts";
 
 export const DEFAULT_STEP_LIMIT = 25;
 
@@ -9,6 +10,13 @@ export type AgentEvent =
   | { type: "model_start" }
   | { type: "text"; delta: string }
   | { type: "activity"; activity: Activity; step: number; stepLimit: number };
+
+/** How the UI takes part in a turn: it renders events and answers approval requests. */
+export interface TurnHandlers {
+  onEvent: (event: AgentEvent) => void;
+  /** Defaults to declining everything. */
+  approve?: Approver;
+}
 
 export interface TurnStats {
   /** Tool calls executed in this turn. */
@@ -31,7 +39,7 @@ export type TurnOutcome = {
 export interface AgentOptions {
   model: ModelClient;
   tools: ToolRegistry;
-  toolContext: Omit<ToolContext, "signal">;
+  toolContext: Omit<ToolContext, "signal" | "approve">;
   systemPrompt: string;
   stepLimit?: number;
 }
@@ -70,15 +78,11 @@ export class Agent {
   }
 
   /** Starts a new turn with a user message. */
-  async send(
-    text: string,
-    onEvent: (event: AgentEvent) => void,
-    signal?: AbortSignal,
-  ): Promise<TurnOutcome> {
+  async send(text: string, handlers: TurnHandlers, signal?: AbortSignal): Promise<TurnOutcome> {
     this.#messages.push({ role: "user", content: text });
     this.#stats = { steps: 0, tokens: 0, filesSent: 0 };
     this.#budgetEnd = this.stepLimit;
-    return this.#loop(onEvent, signal);
+    return this.#loop(handlers, signal);
   }
 
   /**
@@ -86,12 +90,12 @@ export class Agent {
    * limit (grants another full budget) or after a model error (retries).
    */
   async resume(
-    onEvent: (event: AgentEvent) => void,
+    handlers: TurnHandlers,
     signal?: AbortSignal,
     options: { moreSteps: boolean } = { moreSteps: false },
   ): Promise<TurnOutcome> {
     if (options.moreSteps) this.#budgetEnd = this.#stats.steps + this.stepLimit;
-    return this.#loop(onEvent, signal);
+    return this.#loop(handlers, signal);
   }
 
   /** Forgets the conversation, keeping only the system prompt. */
@@ -99,7 +103,8 @@ export class Agent {
     this.#messages = this.#messages.slice(0, 1);
   }
 
-  async #loop(onEvent: (event: AgentEvent) => void, signal?: AbortSignal): Promise<TurnOutcome> {
+  async #loop(handlers: TurnHandlers, signal?: AbortSignal): Promise<TurnOutcome> {
+    const { onEvent } = handlers;
     let brokenInARow = 0;
     const outcome = (status: TurnOutcome["status"]): TurnOutcome => ({
       status,
@@ -149,7 +154,7 @@ export class Agent {
         toolCalls: response.toolCalls,
       });
 
-      const result = await this.#runToolCalls(response.toolCalls, onEvent, signal);
+      const result = await this.#runToolCalls(response.toolCalls, handlers, signal);
       if (result === "broken") {
         brokenInARow++;
         if (brokenInARow >= 2) return outcome("broken_tool_call");
@@ -166,9 +171,10 @@ export class Agent {
    */
   async #runToolCalls(
     calls: readonly ToolCall[],
-    onEvent: (event: AgentEvent) => void,
+    handlers: TurnHandlers,
     signal?: AbortSignal,
   ): Promise<"ok" | "broken"> {
+    const { onEvent, approve = declineAll } = handlers;
     let anyBroken = false;
 
     for (const call of calls) {
@@ -185,6 +191,7 @@ export class Agent {
       try {
         outcome = await this.#options.tools.call(call.name, call.arguments, {
           ...this.#options.toolContext,
+          approve,
           ...withSignal(signal),
         });
       } catch (error) {
