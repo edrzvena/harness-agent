@@ -31,12 +31,19 @@ qloop 0.1 · ~/projects/app · groq · 3 files locked
   plus every blocked attempt.
 - **Project boundary.** Paths outside the project (including symlinks that point
   outside) are refused.
+- **Approvals that mean something.** Reading is free. Every file change shows its full
+  diff and every command shows its exact text before anything happens. Enter never
+  approves; you press `y`, `n`, `r` (skip and tell the model why) or `a` (apply all
+  file changes for this task only; commands are always asked one by one).
+- **Undo.** `/undo` restores the last file qloop changed, after showing the reverse diff.
+- **Commands can't see your key.** `GROQ_API_KEY` is removed from the environment of
+  every command qloop runs.
 - **Quiet output.** No emoji, no spinners, no ASCII art. One status line while working.
 
 ## Status
 
-Phase 1 (read-only) is done: qloop can list, read and search files. Editing files and
-running commands, each behind an explicit approval prompt, come next.
+qloop can list, read and search files, edit and create files, and run commands, with
+an approval prompt for every change. Next: demo project and scenario checks.
 
 ## Requirements
 
@@ -61,6 +68,8 @@ Optional: `QLOOP_MODEL` picks a different Groq model (default `openai/gpt-oss-12
 | `/help`     | List commands                                          |
 | `/outbox`   | Everything sent to Groq this session                   |
 | `/locked`   | Show locked patterns; `/locked add <pattern>` adds one |
+| `/last`     | Full output of the last command                        |
+| `/undo`     | Undo the last file change (not command effects)        |
 | `/clear`    | New conversation (the outbox is kept)                  |
 | `/exit`     | Quit with a session summary                            |
 | `Esc`       | Stop the current step                                  |
@@ -82,7 +91,7 @@ src/
   config.ts       environment variables
   core/           agent loop, project guard, lock list, outbox (no UI code)
   model/          provider-neutral model interface and the Groq client
-  tools/          list_dir, read_file, search, and the tool registry
+  tools/          list_dir, read_file, search, edit_file, write_file, run_command
   ui/             terminal I/O, formatting, the interactive session
   util/           small shared helpers
 tests/            unit and session tests (no network)
