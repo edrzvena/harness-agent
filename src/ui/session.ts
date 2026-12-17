@@ -1,9 +1,11 @@
-import type { Agent, AgentEvent, TurnOutcome } from "../core/agent.ts";
+import type { Agent, AgentEvent, TurnHandlers, TurnOutcome } from "../core/agent.ts";
+import { type ApprovalRequest, type Decision, declineAll } from "../core/approval.ts";
 import type { Outbox } from "../core/outbox.ts";
 import { countLockedFiles } from "../core/walk.ts";
 import type { Workspace } from "../core/workspace.ts";
 import { ModelError } from "../model/types.ts";
 import { plural, truncate } from "../util/text.ts";
+import { formatApprovalBox } from "./approval-box.ts";
 import {
   formatHeader,
   formatHelp,
@@ -14,8 +16,9 @@ import {
   INDENT,
 } from "./format.ts";
 import { TurnScreen } from "./screen.ts";
-import type { Key, Terminal } from "./terminal.ts";
+import type { Terminal } from "./terminal.ts";
 import type { Theme } from "./theme.ts";
+import { TurnInput } from "./turn-input.ts";
 
 const PROMPT = "› ";
 const DOUBLE_PRESS_MS = 2000;
@@ -169,81 +172,101 @@ export class Session {
   async #runTurn(text: string): Promise<void> {
     const { terminal, theme, agent } = this.#o;
     const screen = new TurnScreen(terminal, theme, agent.stepLimit);
-    const onEvent = (event: AgentEvent) => {
-      if (event.type === "model_start") screen.working();
-      else if (event.type === "text") screen.text(event.delta);
-      else screen.activity(event.activity, event.step, event.stepLimit);
+    const input = new TurnInput(terminal, () => {
+      if (this.#interruptTwice()) this.#exitCode = 130;
+    });
+    // "a" (apply all) lasts for this task only: it is reset by the next message.
+    const turn = { applyAllEdits: false };
+    const handlers: TurnHandlers = {
+      onEvent: (event: AgentEvent) => {
+        if (event.type === "model_start") screen.working();
+        else if (event.type === "text") screen.text(event.delta);
+        else screen.activity(event.activity, event.step, event.stepLimit);
+      },
+      approve: (request) => this.#approve(request, screen, input, turn),
     };
 
-    // One key listener for the whole turn: esc stops, ctrl+c stops (twice quits),
-    // and any pending question gets the next key.
-    let controller = new AbortController();
-    let pendingKey: ((key: Key) => void) | undefined;
-    const stopListening = terminal.interactive
-      ? terminal.listenKeys((key) => {
-          if (key.ctrl && key.name === "c") {
-            if (this.#interruptTwice()) this.#exitCode = 130;
-            controller.abort();
-            pendingKey?.({ name: "escape", ctrl: false, sequence: "" });
-            return;
-          }
-          if (pendingKey) {
-            const resolve = pendingKey;
-            pendingKey = undefined;
-            resolve(key);
-          } else if (key.name === "escape") {
-            controller.abort();
-          }
-        })
-      : () => {};
-    const nextKey = (): Promise<Key | undefined> =>
-      terminal.interactive
-        ? new Promise((resolve) => {
-            pendingKey = resolve;
-          })
-        : Promise.resolve(undefined);
-
-    let attempt: () => Promise<TurnOutcome> = () => agent.send(text, onEvent, controller.signal);
+    let attempt = () => agent.send(text, handlers, input.signal);
     let rateLimitRetried = false;
+    input.start();
 
     try {
       while (true) {
         let next: NextStep;
         try {
           const outcome = await attempt();
-          next = await this.#afterOutcome(outcome, screen, nextKey);
+          next = await this.#afterOutcome(outcome, screen, input);
           if (next === "continue") {
-            controller = new AbortController();
-            attempt = () => agent.resume(onEvent, controller.signal, { moreSteps: true });
+            input.renewSignal();
+            attempt = () => agent.resume(handlers, input.signal, { moreSteps: true });
             continue;
           }
         } catch (error) {
           screen.stop();
           if (error instanceof ModelError && error.kind === "rate_limit" && !rateLimitRetried) {
             rateLimitRetried = true;
-            controller = new AbortController();
-            next = await this.#countdown(error.retryAfterSeconds ?? 10, screen, controller.signal);
+            next = await this.#countdown(
+              error.retryAfterSeconds ?? 10,
+              screen,
+              input.renewSignal(),
+            );
           } else {
-            next = await this.#explainError(error, screen, nextKey);
+            next = await this.#explainError(error, screen, input);
           }
         }
 
         if (next !== "retry") break;
-        controller = new AbortController();
-        attempt = () => agent.resume(onEvent, controller.signal);
+        input.renewSignal();
+        attempt = () => agent.resume(handlers, input.signal);
       }
     } finally {
-      stopListening();
+      input.stop();
       const stats = agent.turnStats;
       this.#totalSteps += stats.steps;
       screen.finish(stats);
     }
   }
 
+  /** Shows the approval box and waits for a deliberate key. Enter does nothing. */
+  async #approve(
+    request: ApprovalRequest,
+    screen: TurnScreen,
+    input: TurnInput,
+    turn: { applyAllEdits: boolean },
+  ): Promise<Decision> {
+    const { terminal, theme } = this.#o;
+    if (request.kind === "edit" && turn.applyAllEdits) return { kind: "approve" };
+    if (!terminal.interactive) return declineAll(request);
+
+    screen.stop();
+    screen.notice(formatApprovalBox(request, terminal.columns, theme));
+    while (true) {
+      const key = await input.nextKey();
+      if (!key || key.name === "escape") {
+        input.abort();
+        return { kind: "skip" };
+      }
+      switch (key.name) {
+        case "y":
+          return { kind: "approve" };
+        case "n":
+          return { kind: "skip" };
+        case "r": {
+          const reason = (await input.readText(`${INDENT}reason: `))?.trim();
+          return reason ? { kind: "skip", reason } : { kind: "skip" };
+        }
+        case "a":
+          if (request.kind !== "edit") break; // commands are always asked one by one
+          turn.applyAllEdits = true;
+          return { kind: "approve_all" };
+      }
+    }
+  }
+
   async #afterOutcome(
     outcome: TurnOutcome,
     screen: TurnScreen,
-    nextKey: () => Promise<Key | undefined>,
+    input: TurnInput,
   ): Promise<NextStep> {
     const { theme } = this.#o;
     if (outcome.status === "step_limit") {
@@ -252,7 +275,7 @@ export class Session {
           `${INDENT}${plural(outcome.stats.steps, "step")} used · c to continue, s to stop`,
         ),
       );
-      const key = await nextKey();
+      const key = await input.nextKey();
       return key?.name === "c" ? "continue" : "stop";
     }
     if (outcome.status === "broken_tool_call") {
@@ -277,11 +300,7 @@ export class Session {
     }
   }
 
-  async #explainError(
-    error: unknown,
-    screen: TurnScreen,
-    nextKey: () => Promise<Key | undefined>,
-  ): Promise<NextStep> {
+  async #explainError(error: unknown, screen: TurnScreen, input: TurnInput): Promise<NextStep> {
     const { theme } = this.#o;
     if (!(error instanceof ModelError)) {
       const message = error instanceof Error ? error.message : String(error);
@@ -301,7 +320,7 @@ export class Session {
       case "connection": {
         const reason = error.kind === "rate_limit" ? "rate limited" : "can't reach Groq";
         screen.notice(theme.amber(`${INDENT}${reason} · r to retry, any other key to stop`));
-        const key = await nextKey();
+        const key = await input.nextKey();
         return key?.name === "r" ? "retry" : "stop";
       }
       case "broken_tool_call":

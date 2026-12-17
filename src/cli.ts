@@ -2,13 +2,14 @@
 import path from "node:path";
 import { readConfig } from "./config.ts";
 import { Agent } from "./core/agent.ts";
+import { ChangeLog } from "./core/changes.ts";
 import { LockList } from "./core/locks.ts";
 import { Outbox } from "./core/outbox.ts";
 import { buildSystemPrompt } from "./core/prompt.ts";
 import { countLockedFiles } from "./core/walk.ts";
 import { looksLikeNonProjectFolder, Workspace } from "./core/workspace.ts";
 import { GroqModelClient } from "./model/groq.ts";
-import { createReadOnlyRegistry } from "./tools/registry.ts";
+import { createDefaultRegistry } from "./tools/registry.ts";
 import { INDENT } from "./ui/format.ts";
 import { Session } from "./ui/session.ts";
 import { NodeTerminal, type Terminal } from "./ui/terminal.ts";
@@ -59,11 +60,11 @@ async function main(argv: readonly string[]): Promise<number> {
   const model = new GroqModelClient(config.apiKey, config.model);
   const agent = new Agent({
     model,
-    tools: createReadOnlyRegistry(),
-    toolContext: { workspace, outbox },
+    tools: createDefaultRegistry(),
+    toolContext: { workspace, outbox, changes: new ChangeLog() },
     systemPrompt: buildSystemPrompt({
       projectName: path.basename(workspace.root),
-      canChangeFiles: false,
+      canChangeFiles: true,
     }),
   });
 

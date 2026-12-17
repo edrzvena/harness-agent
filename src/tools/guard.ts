@@ -2,7 +2,8 @@ import type { OutboxKind } from "../core/outbox.ts";
 import type { ActivityVerb, ToolContext, ToolResult } from "./types.ts";
 
 export type GuardedPath =
-  { ok: true; absolute: string; relative: string } | { ok: false; result: ToolResult };
+  | { ok: true; absolute: string; relative: string; exists: boolean }
+  | { ok: false; result: ToolResult };
 
 /**
  * Checks a path requested by the model. Locked and outside paths are refused
@@ -14,19 +15,20 @@ export async function guardPath(
   verb: ActivityVerb,
   kind: OutboxKind,
   context: ToolContext,
+  options: { allowMissing?: boolean } = {},
 ): Promise<GuardedPath> {
   const check = await context.workspace.check(requested);
 
   switch (check.kind) {
     case "ok":
-      return { ok: true, absolute: check.absolute, relative: check.relative };
+      return { ok: true, absolute: check.absolute, relative: check.relative, exists: true };
 
     case "locked":
       context.outbox.record({ kind, label: check.relative, size: "", status: "locked" });
       return {
         ok: false,
         result: {
-          content: `"${check.relative}" is locked by the user. qloop will not read it, and it must not be accessed any other way. Continue without it.`,
+          content: `"${check.relative}" is locked by the user. qloop will not read or change it, and it must not be accessed any other way. Continue without it.`,
           activity: { verb, target: check.relative, detail: "locked", blocked: true },
         },
       };
@@ -42,6 +44,9 @@ export async function guardPath(
       };
 
     case "missing":
+      if (options.allowMissing) {
+        return { ok: true, absolute: check.absolute, relative: check.relative, exists: false };
+      }
       return {
         ok: false,
         result: {
