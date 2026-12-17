@@ -66,7 +66,7 @@ interface Captured {
   headers: Headers;
 }
 
-function clientWith(response: () => Response, captured: Captured[] = []) {
+function clientWith(response: () => Response, captured: Captured[] = [], model?: string) {
   const fakeFetch = (async (_url: unknown, init?: RequestInit) => {
     captured.push({
       body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
@@ -74,7 +74,12 @@ function clientWith(response: () => Response, captured: Captured[] = []) {
     });
     return response();
   }) as typeof fetch;
-  return new ClaudeModelClient({ apiKey: "test-key", effort: "high", fetch: fakeFetch });
+  return new ClaudeModelClient({
+    apiKey: "test-key",
+    effort: "high",
+    fetch: fakeFetch,
+    ...(model ? { model } : {}),
+  });
 }
 
 const request = (messages: ChatMessage[]): ModelRequest => ({
@@ -115,18 +120,32 @@ describe("ClaudeModelClient", () => {
 
     const { body, headers } = captured[0] as Captured;
     expect(body).toMatchObject({
-      model: "claude-opus-5-5",
+      model: "claude-haiku-5-5",
       stream: true,
       system: "be brief",
       messages: [{ role: "user", content: "what is in app.ts?" }],
       output_config: { effort: "high" },
       cache_control: { type: "ephemeral" },
-      fallbacks: "default",
     });
     expect(body.thinking).toBeUndefined();
+    // Haiku has no server-side refusal fallback, so none is requested.
+    expect(body.fallbacks).toBeUndefined();
     const tools = body.tools as Array<Record<string, unknown>>;
     expect(tools.map((tool) => tool.name)).toContain("edit_file");
     expect(tools.every((tool) => tool.eager_input_streaming === true)).toBe(true);
+    expect(headers.get("anthropic-beta") ?? "").not.toContain("server-side-fallback");
+  });
+
+  it("asks for server-side refusal fallbacks on models that support them", async () => {
+    const captured: Captured[] = [];
+    const client = clientWith(
+      () => sse([messageStart, ...textBlock(0, "ok"), ...finish("end_turn")]),
+      captured,
+      "claude-opus-5-5",
+    );
+    await client.complete(request([{ role: "user", content: "x" }]), () => {});
+    const { body, headers } = captured[0] as Captured;
+    expect(body).toMatchObject({ model: "claude-opus-5-5", fallbacks: "default" });
     expect(headers.get("anthropic-beta")).toContain("server-side-fallback-2026-07-01");
   });
 
