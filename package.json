@@ -1,6 +1,6 @@
 {
   "name": "qloop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A calm terminal coding agent powered by Groq, with locked files, an outbox, and explicit approvals.",
   "type": "module",
   "bin": {
