@@ -3,6 +3,7 @@ import path from "node:path";
 import { readConfig } from "./config.ts";
 import { Agent } from "./core/agent.ts";
 import { ChangeLog } from "./core/changes.ts";
+import { CommandLog } from "./core/commands.ts";
 import { LockList } from "./core/locks.ts";
 import { Outbox } from "./core/outbox.ts";
 import { buildSystemPrompt } from "./core/prompt.ts";
@@ -57,11 +58,13 @@ async function main(argv: readonly string[]): Promise<number> {
 
   const workspace = await Workspace.open(folder, new LockList());
   const outbox = new Outbox();
+  const changes = new ChangeLog();
+  const commands = new CommandLog();
   const model = new GroqModelClient(config.apiKey, config.model);
   const agent = new Agent({
     model,
     tools: createDefaultRegistry(),
-    toolContext: { workspace, outbox, changes: new ChangeLog() },
+    toolContext: { workspace, outbox, changes, commands },
     systemPrompt: buildSystemPrompt({
       projectName: path.basename(workspace.root),
       canChangeFiles: true,
@@ -74,6 +77,8 @@ async function main(argv: readonly string[]): Promise<number> {
     agent,
     outbox,
     workspace,
+    changes,
+    commands,
     header: { version: SHORT_VERSION, folder: workspace.displayPath(), provider: model.provider },
     lockedFiles: await countLockedFiles(workspace),
   });

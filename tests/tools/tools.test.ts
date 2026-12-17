@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { declineAll } from "../../src/core/approval.ts";
 import { ChangeLog } from "../../src/core/changes.ts";
+import { CommandLog } from "../../src/core/commands.ts";
 import { LockList } from "../../src/core/locks.ts";
 import { Outbox } from "../../src/core/outbox.ts";
 import { countLockedFiles } from "../../src/core/walk.ts";
@@ -35,6 +36,7 @@ describe("read-only tools", () => {
       workspace: await Workspace.open(project.root, new LockList()),
       outbox: new Outbox(),
       changes: new ChangeLog(),
+      commands: new CommandLog(),
       approve: declineAll,
     };
   });

@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Agent } from "../../src/core/agent.ts";
 import { ChangeLog } from "../../src/core/changes.ts";
+import { CommandLog } from "../../src/core/commands.ts";
 import { LockList } from "../../src/core/locks.ts";
 import { Outbox } from "../../src/core/outbox.ts";
 import { Workspace } from "../../src/core/workspace.ts";
@@ -34,11 +35,13 @@ describe("Session", () => {
     const terminal = new FakeTerminal(terminalOptions);
     const workspace = await Workspace.open(project.root, new LockList());
     const outbox = new Outbox();
+    const changes = new ChangeLog();
+    const commands = new CommandLog();
     const model = new FakeModel(replies);
     const agent = new Agent({
       model,
       tools: createDefaultRegistry(),
-      toolContext: { workspace, outbox, changes: new ChangeLog() },
+      toolContext: { workspace, outbox, changes, commands },
       systemPrompt: "system",
       stepLimit,
     });
@@ -48,6 +51,8 @@ describe("Session", () => {
       agent,
       outbox,
       workspace,
+      changes,
+      commands,
       header: { version: "0.1", folder: "~/app", provider: "groq" },
       lockedFiles: 1,
     });
@@ -117,6 +122,20 @@ describe("Session", () => {
       );
       expect(output.match(/a apply all/g)).toHaveLength(2);
       expect(file).toBe("export const x = 2;\n");
+    });
+
+    it("runs an approved command and shows its full output with /last", async () => {
+      const run = { name: "run_command", arguments: JSON.stringify({ command: "seq 1 10" }) };
+      const { output } = await runSession([{ toolCalls: [run] }, { text: "Ran it." }], {
+        lines: ["count", "/last"],
+        keys: ["y"],
+        interactive: true,
+      });
+      expect(output).toContain("y run once   n skip   r skip + reason");
+      expect(output).not.toContain("a apply all");
+      expect(output).toMatch(/run {3}seq 1 10 +exit 0 · /);
+      expect(output).toContain("… last 6 lines, full output with /last");
+      expect(output).toMatch(/\$ seq 1 10 · exit 0 · [\d.]+s\n\n {2}1\n {2}2\n/);
     });
 
     it("declines changes when there is no interactive terminal", async () => {
