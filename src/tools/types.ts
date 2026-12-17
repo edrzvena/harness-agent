@@ -50,6 +50,8 @@ export interface Tool<Args = unknown> {
   description: string;
   parameters: JsonSchemaObject;
   lane: Lane;
+  /** Verb shown in the activity log for this tool. */
+  verb: ActivityVerb;
   /** Validates raw arguments from the model. Throws ToolInputError if invalid. */
   parseArgs(raw: Record<string, unknown>): Args;
   execute(args: Args, context: ToolContext): Promise<ToolResult>;

@@ -68,7 +68,20 @@ export class ToolRegistry {
       throw error;
     }
 
-    return { kind: "ok", result: await tool.execute(args, context) };
+    try {
+      return { kind: "ok", result: await tool.execute(args, context) };
+    } catch (error) {
+      // Stopping is not a tool failure; let the caller handle it.
+      if (context.signal?.aborted) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        kind: "ok",
+        result: {
+          content: `Error: ${message}`,
+          activity: { verb: tool.verb, target: name, detail: "failed", blocked: true },
+        },
+      };
+    }
   }
 }
 
