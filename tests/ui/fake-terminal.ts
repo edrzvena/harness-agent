@@ -1,14 +1,7 @@
 import type { Key, LineResult, Terminal } from "../../src/ui/terminal.ts";
 
 /** Text that means qloop is now waiting for a key. */
-const KEY_PROMPTS = [
-  "y apply",
-  "y run once",
-  "y undo",
-  "c to continue",
-  "r to retry",
-  "continue? y/n",
-];
+const KEY_PROMPTS = ["y apply", "y run once", "c to continue", "r to retry"];
 
 /**
  * A scripted terminal.

@@ -145,6 +145,7 @@ const COMMANDS: ReadonlyArray<[string, string]> = [
   ["/outbox", `everything sent to the model this session`],
   ["/locked", "show locked files · /locked add <pattern> to lock more"],
   ["/last", "full output of the last command"],
+  ["/undo", "undo the last file change (command effects are not covered)"],
   ["/clear", "start a new conversation (the outbox is kept)"],
   ["/exit", "quit with a session summary"],
   ["esc", "stop the current step"],

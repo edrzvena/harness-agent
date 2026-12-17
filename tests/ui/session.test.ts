@@ -138,6 +138,32 @@ describe("Session", () => {
       expect(output).toMatch(/\$ seq 1 10 · exit 0 · [\d.]+s\n\n {2}1\n {2}2\n/);
     });
 
+    it("/undo shows the reverse diff and restores the file on y", async () => {
+      const { output, file, model } = await runSession(
+        [{ toolCalls: [edit("x = 1", "x = 2")] }, { text: "Changed." }, { text: "Noted." }],
+        { lines: ["set x to 2", "/undo", "what now?"], keys: ["y", "y"], interactive: true },
+      );
+      expect(output).toContain("y undo   n keep");
+      expect(output).toMatch(/undo {2}src\/app\.ts {2}restored/);
+      expect(file).toBe("export const x = 1;\n");
+      // The model hears about the undo with the next message.
+      expect(JSON.stringify(model.requests[2]?.messages)).toContain("undid your last change");
+    });
+
+    it("/undo keeps the file on n", async () => {
+      const { output, file } = await runSession(
+        [{ toolCalls: [edit("x = 1", "x = 2")] }, { text: "Changed." }],
+        { lines: ["set x to 2", "/undo"], keys: ["y", "n"], interactive: true },
+      );
+      expect(output).toContain("  kept");
+      expect(file).toBe("export const x = 2;\n");
+    });
+
+    it("/undo says when there is nothing to undo", async () => {
+      const { output } = await runSession([], { lines: ["/undo"], interactive: true });
+      expect(output).toContain("nothing to undo · undo covers file changes made by qloop");
+    });
+
     it("declines changes when there is no interactive terminal", async () => {
       const { file } = await runSession(
         [{ toolCalls: [edit("x = 1", "x = 2")] }, { text: "Could not." }],
