@@ -31,6 +31,7 @@ export const listTool: Tool<ListArgs> = {
     additionalProperties: false,
   },
   lane: "free",
+  verb: "list",
 
   parseArgs(raw) {
     return { path: optionalString(raw, "path") ?? "." };

@@ -35,6 +35,7 @@ export const readTool: Tool<ReadArgs> = {
     additionalProperties: false,
   },
   lane: "free",
+  verb: "read",
 
   parseArgs(raw) {
     return {

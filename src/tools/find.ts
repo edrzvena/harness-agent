@@ -56,6 +56,7 @@ export const findTool: Tool<FindArgs> = {
     additionalProperties: false,
   },
   lane: "free",
+  verb: "find",
 
   parseArgs(raw) {
     const args: FindArgs = {
