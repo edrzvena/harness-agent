@@ -1,0 +1,172 @@
+import type { TurnStats } from "../core/agent.ts";
+import type { OutboxEntry, OutboxSummary } from "../core/outbox.ts";
+import type { Activity } from "../tools/types.ts";
+import { plural, truncate } from "../util/text.ts";
+import type { Theme } from "./theme.ts";
+
+/** Pure formatting helpers. Every line qloop prints is built here. */
+
+export const INDENT = "  ";
+const VERB_WIDTH = 4;
+const DETAIL_COLUMN = 38;
+const MAX_TARGET_LENGTH = 48;
+export const NARROW_COLUMNS = 60;
+
+/** "850", "6.2k", "12k". */
+export function formatTokens(tokens: number): string {
+  if (tokens < 1000) return String(tokens);
+  const thousands = tokens / 1000;
+  return `${thousands < 10 ? thousands.toFixed(1) : Math.round(thousands)}k`;
+}
+
+export interface HeaderInfo {
+  version: string;
+  folder: string;
+  provider: string;
+  lockedFiles: number;
+}
+
+/** `qloop 0.1 · ~/projects/app · groq · 3 files locked` */
+export function formatHeader(info: HeaderInfo, theme: Theme): string {
+  const locked = `${plural(info.lockedFiles, "file")} locked`;
+  return `qloop ${info.version} ${theme.dim(`· ${info.folder} · ${info.provider} · ${locked}`)}`;
+}
+
+/**
+ * `  read  src/App.tsx                     88 lines`
+ * On narrow terminals the detail moves to its own line.
+ */
+export function formatActivity(activity: Activity, columns: number, theme: Theme): string {
+  const verb = activity.verb.padEnd(VERB_WIDTH);
+  const target = truncate(activity.target, MAX_TARGET_LENGTH);
+  const detail = activity.blocked ? theme.red(activity.detail) : theme.dim(activity.detail);
+  const left = `${INDENT}${verb}  ${target}`;
+
+  if (columns < NARROW_COLUMNS) {
+    return `${left}\n${INDENT}${" ".repeat(VERB_WIDTH + 2)}${detail}`;
+  }
+  const gap = Math.max(2, DETAIL_COLUMN - left.length);
+  return `${left}${" ".repeat(gap)}${detail}`;
+}
+
+/** `working · 4s · step 3 of 25 · esc to stop` */
+export function formatStatus(seconds: number, step: number, stepLimit: number): string {
+  return `${INDENT}working · ${seconds}s · step ${step} of ${stepLimit} · esc to stop`;
+}
+
+/** `4 steps · 6.2k tokens · 2 files sent` */
+export function formatTurnSummary(stats: TurnStats, theme: Theme): string {
+  const parts = [
+    plural(stats.steps, "step"),
+    `${formatTokens(stats.tokens)} tokens`,
+    `${plural(stats.filesSent, "file")} sent`,
+  ];
+  return theme.dim(`${INDENT}${parts.join(" · ")}`);
+}
+
+/** "2 files, 1 search, 1 listing", or "nothing" when the session sent no content. */
+export function describeSent(summary: OutboxSummary): string {
+  const parts = [
+    summary.files > 0 ? plural(summary.files, "file") : "",
+    summary.outputs > 0 ? plural(summary.outputs, "output") : "",
+    summary.searches > 0 ? plural(summary.searches, "search", "searches") : "",
+    summary.listings > 0 ? plural(summary.listings, "listing") : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : "nothing";
+}
+
+function formatTime(date: Date): string {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function outboxLabel(entry: OutboxEntry): string {
+  switch (entry.kind) {
+    case "search":
+      return `search ${entry.label}`;
+    case "listing":
+      return `list ${entry.label}`;
+    case "output":
+      return `output of ${entry.label}`;
+    case "file":
+      return entry.label;
+  }
+}
+
+/** The /outbox view: everything sent to the provider, plus blocked attempts. */
+export function formatOutbox(
+  entries: readonly OutboxEntry[],
+  summary: OutboxSummary,
+  provider: string,
+  theme: Theme,
+): string {
+  const title = `${INDENT}sent to ${provider} this session`;
+  const totals = theme.dim(describeSent(summary));
+  if (entries.length === 0) {
+    return `${title.padEnd(DETAIL_COLUMN)}${totals}`;
+  }
+
+  const lines = entries.map((entry) => {
+    const left = `${INDENT}${formatTime(entry.time)}  ${truncate(outboxLabel(entry), MAX_TARGET_LENGTH)}`;
+    const gap = " ".repeat(Math.max(2, DETAIL_COLUMN - left.length));
+    const detail =
+      entry.status === "sent"
+        ? theme.dim(entry.size)
+        : theme.red(`${entry.status === "locked" ? "locked" : "outside project"} · not sent`);
+    return `${left}${gap}${detail}`;
+  });
+  return [`${title.padEnd(DETAIL_COLUMN)}${totals}`, "", ...lines].join("\n");
+}
+
+export interface SessionInfo {
+  minutes: number;
+  steps: number;
+  sent: OutboxSummary;
+}
+
+/** Printed on /exit. */
+export function formatSessionSummary(info: SessionInfo, theme: Theme): string {
+  const row = (label: string, value: string) => `${INDENT}${label.padEnd(9)}${value}`;
+  return [
+    theme.dim(
+      `${INDENT}session · ${info.minutes < 1 ? "<1" : info.minutes} min · ${plural(info.steps, "step")}`,
+    ),
+    "",
+    row("sent", describeSent(info.sent)),
+  ].join("\n");
+}
+
+const COMMANDS: ReadonlyArray<[string, string]> = [
+  ["/help", "this list"],
+  ["/outbox", `everything sent to the model this session`],
+  ["/locked", "show locked files · /locked add <pattern> to lock more"],
+  ["/clear", "start a new conversation (the outbox is kept)"],
+  ["/exit", "quit with a session summary"],
+  ["esc", "stop the current step"],
+  ["ctrl+c ×2", "force quit"],
+  ["↑", "previous message"],
+];
+
+export function formatHelp(theme: Theme): string {
+  const rows = COMMANDS.map(([name, text]) => `${INDENT}${name.padEnd(12)}${theme.dim(text)}`);
+  return [
+    ...rows,
+    "",
+    theme.dim(`${INDENT}qloop can list, read and search files. Locked files are never read.`),
+  ].join("\n");
+}
+
+export function formatLocked(
+  builtIn: readonly string[],
+  added: readonly string[],
+  lockedFiles: number,
+  theme: Theme,
+): string {
+  const lines = [
+    `${INDENT}${plural(lockedFiles, "file")} locked in this project`,
+    "",
+    `${INDENT}built-in  ${theme.dim(builtIn.join("  "))}`,
+  ];
+  if (added.length > 0) lines.push(`${INDENT}added     ${added.join("  ")}`);
+  lines.push("", theme.dim(`${INDENT}add more with /locked add <pattern>`));
+  return lines.join("\n");
+}

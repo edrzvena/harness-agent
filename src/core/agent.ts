@@ -64,6 +64,11 @@ export class Agent {
     return this.#messages;
   }
 
+  /** Stats of the current (or last) turn, including after an error. */
+  get turnStats(): TurnStats {
+    return { ...this.#stats };
+  }
+
   /** Starts a new turn with a user message. */
   async send(
     text: string,

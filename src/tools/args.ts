@@ -32,8 +32,3 @@ export function optionalBoolean(raw: Record<string, unknown>, key: string): bool
   if (typeof value !== "boolean") throw new ToolInputError(`"${key}" must be true or false`);
   return value;
 }
-
-/** "1 line", "2 lines", "2 matches". */
-export function plural(count: number, noun: string, pluralNoun = `${noun}s`): string {
-  return `${count} ${count === 1 ? noun : pluralNoun}`;
-}

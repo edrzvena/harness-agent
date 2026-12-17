@@ -1,7 +1,8 @@
 import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { optionalString, plural } from "./args.ts";
+import { plural } from "../util/text.ts";
+import { optionalString } from "./args.ts";
 import { guardPath } from "./guard.ts";
 import type { Tool } from "./types.ts";
 
